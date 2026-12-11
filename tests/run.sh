@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tests for list-workflows.sh against a fake `gh` (no network, no token).
+# Usage: tests/run.sh
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+script="$root/skills/github-workflows/scripts/list-workflows.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+mkdir -p "$work/bin"
+cat > "$work/bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+# Fake gh: answers only the calls list-workflows.sh makes.
+echo "$*" >> "$FAKE_LOG"
+case "$1 $2" in
+  "auth status") exit 0 ;;
+  "repo list")   printf 'acme/infra\nacme/app\n'; exit 0 ;;
+esac
+[[ "$1" == api ]] || { echo "fake gh: unexpected $*" >&2; exit 1; }
+case "$2" in
+  user/repos*organization_member*) printf 'me/tools\nacme/infra\n' ;;
+  user/repos*)                     printf 'me/tools\nme/broken\nme/noactions\n' ;;
+  repos/me/tools/actions/workflows)
+    printf 'Deploy\t.github/workflows/deploy.yml\tactive\n'
+    printf 'Lint\t.github/workflows/lint.yml\tdisabled_manually\n'
+    printf 'CodeQL\tdynamic/github-code-scanning/codeql\tactive\n' ;;
+  repos/acme/infra/actions/workflows)
+    printf 'Terraform\t.github/workflows/tf.yml\tactive\n' ;;
+  repos/me/broken/actions/workflows)
+    [[ -n "${FAKE_FIXED:-}" ]] && exit 0
+    echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
+  repos/me/noactions/actions/workflows|repos/acme/app/actions/workflows)
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  repos/me/tools/contents/.github/workflows/deploy.yml)
+    printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
+  repos/me/tools/contents/*) printf 'name: Lint\n' ;;
+  repos/acme/infra/contents/*) printf '# Description: Applies infra\n' ;;
+  *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
+esac
+FAKE
+chmod +x "$work/bin/gh"
+
+export PATH="$work/bin:$PATH" XDG_CACHE_HOME="$work/cache" FAKE_LOG="$work/gh.log"
+fails=0
+check() { # name, expected substring, actual
+  if [[ "$3" == *"$2"* ]]; then echo "ok   $1"; else echo "FAIL $1: expected [$2] in:"; printf '     %s\n' "$3"; fails=$((fails+1)); fi
+}
+refute() { # name, unexpected substring, actual
+  if [[ "$3" != *"$2"* ]]; then echo "ok   $1"; else echo "FAIL $1: did not expect [$2] in:"; printf '     %s\n' "$3"; fails=$((fails+1)); fi
+}
+
+out=$(bash "$script" 2>"$work/err"); err=$(cat "$work/err")
+check  "lists workflows, strips path prefix"  "me/tools | Deploy | deploy.yml | active |" "$out"
+check  "sanitises description"                "| Deploys / to prod[31m via Terraform" "$out"
+check  "missing description shows -"          "lint.yml | disabled_manually | -" "$out"
+refute "hides dynamic workflows by default"   "codeql" "$out"
+refute "404 repo is not a failure"            "noactions" "$err"
+check  "rate-limited repo is reported"        "me/broken" "$err"
+check  "partial note on stdout"               "(partial: 1 repo(s) failed" "$out"
+ls "$work/cache/github-workflows/" > "$work/ls" 2>/dev/null || true
+refute "partial result is not cached"         "mine" "$(cat "$work/ls")"
+
+export FAKE_FIXED=1
+out=$(bash "$script" deploy 2>&1)
+check  "keyword filter"                       "deploy.yml" "$out"
+refute "keyword filter drops others"          "lint.yml" "$out"
+check  "full result is cached"                "mine" "$(ls "$work/cache/github-workflows/")"
+: > "$FAKE_LOG"
+bash "$script" lint >/dev/null
+refute "second run uses the cache"            "actions/workflows" "$(cat "$FAKE_LOG")"
+
+out=$(bash "$script" --dynamic --refresh 2>&1)
+check  "--dynamic includes GitHub-managed"    "dynamic/github-code-scanning/codeql" "$out"
+
+out=$(bash "$script" --all 2>&1)
+check  "--all includes org repos"             "acme/infra | Terraform | tf.yml | active | Applies infra" "$out"
+
+out=$(bash "$script" --no-desc 2>&1)
+check  "--no-desc has its own cache"          "deploy.yml | active | -" "$out"
+
+set +e
+out=$(bash "$script" --owner 2>&1); rc=$?
+set -e
+check  "--owner without value fails"         "--owner needs a value" "$out"
+check  "--owner without value exits 2"       "2" "$rc"
+
+out=$(bash "$script" --owner acme --refresh 2>&1)
+check  "--owner lists that org"              "acme/infra | Terraform" "$out"
+
+echo
+if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
+echo "all tests passed"
