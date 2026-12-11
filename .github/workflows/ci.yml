@@ -25,4 +25,4 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install skills-ref==0.1.1
-      - run: skills-ref validate skills/github-workflows
+      - run: agentskills validate skills/github-workflows  # the skills-ref package installs the `agentskills` command
