@@ -1,4 +1,4 @@
-# github-workflows-skill
+# gitops-skill
 
 An agent skill for GitOps people: it makes your coding agent aware of **every GitHub Actions workflow you have access to**, so it reuses what already exists instead of writing new scripts or doing things by hand.
 
@@ -29,8 +29,8 @@ The usual fix is listing workflows in `AGENTS.md`. That bloats the file every se
 Requirements: [`gh`](https://cli.github.com), authenticated with `gh auth login`.
 
 ```bash
-git clone https://github.com/Neverdecel/github-workflows-skill.git
-cd github-workflows-skill
+git clone https://github.com/Neverdecel/gitops-skill.git
+cd gitops-skill
 ./install.sh            # OpenCode: ~/.config/opencode/skills
 ./install.sh claude     # Claude Code: ~/.claude/skills
 ./install.sh all        # OpenCode, Claude Code and ~/.agents/skills
@@ -53,7 +53,7 @@ list-workflows.sh --refresh           # ignore the 1-hour cache
 list-workflows.sh --no-desc           # faster: skip reading description lines
 ```
 
-Repos are scanned in parallel and results are cached for an hour in `~/.cache/github-workflows-skill`. On a large org the first run can take a while; filter by `--owner` to speed it up.
+Repos are scanned in parallel and results are cached for an hour in `~/.cache/gitops-skill`. On a large org the first run can take a while; filter by `--owner` to speed it up.
 
 GitHub Enterprise Server: set `GH_HOST` to your host, as you would for `gh` itself.
 
