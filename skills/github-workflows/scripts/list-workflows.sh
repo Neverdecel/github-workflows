@@ -63,4 +63,12 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
   build > "$cache.tmp" && mv "$cache.tmp" "$cache"
 fi
 
-if [[ -n "$keyword" ]]; then grep -i -- "$keyword" "$cache" || true; else cat "$cache"; fi
+# Keep output small: it lands in the agent's context.
+max="${MAX_LINES:-40}"
+if [[ -n "$keyword" ]]; then out=$(grep -i -- "$keyword" "$cache" || true); else out=$(cat "$cache"); fi
+total=$(printf '%s' "$out" | grep -c . || true)
+if (( total == 0 )); then echo "no matching workflows"; exit 0; fi
+printf '%s\n' "$out" | head -n "$max" | sed 's/ | \.github\/workflows\// | /'
+if (( total > max )); then
+  echo "... $((total - max)) more; narrow with a keyword, --owner or --repo (or set MAX_LINES)"
+fi

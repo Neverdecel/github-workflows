@@ -17,6 +17,13 @@ The usual fix is listing workflows in `AGENTS.md`. That bloats the file every se
 - **Lean output.** One line per workflow: `owner/repo | name | path | state | description`.
 - **Safe by default.** The agent asks for confirmation before triggering any workflow.
 
+## Built to be cheap on tokens
+
+- **Short trigger.** Only the name and one-line description sit in context every session (a few dozen tokens). It triggers on the moment of manual action, not on every infra topic.
+- **Lean body.** The instructions are a handful of lines; the work happens in a script, not in the prompt.
+- **Compact output.** The script searches by keyword, strips the `.github/workflows/` prefix and caps output at 40 lines (`MAX_LINES` to change), with a hint to narrow the search.
+- **Details on demand.** Full YAML is read only for a workflow that looks like a match.
+
 ## Install
 
 Requirements: [`gh`](https://cli.github.com), authenticated with `gh auth login`.
