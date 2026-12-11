@@ -3,27 +3,12 @@ name: github-workflows
 description: Use before you deploy, release, migrate or change infra by hand, to check whether a GitHub Actions workflow already does it. Also when asked which workflows exist.
 ---
 
-# GitHub workflows discovery
+Check for an existing workflow before doing the job by hand.
 
-GitOps first: if a workflow already does the job, use it. Always query live; never rely on memory of which workflows exist.
+1. Search with a keyword for the task (e.g. `deploy`, `terraform`, the repo name):
+   `bash <this-skill-dir>/scripts/list-workflows.sh <keyword>`
+   Output: `repo | name | path | state | description`. Use `--owner <org>` or `--repo owner/repo` to narrow; `--refresh` to bypass the 1h cache. Run it without a keyword only when asked for the full list.
+2. For a likely match only: `gh workflow view "<name>" -R owner/repo --yaml` to read its inputs.
+3. Before `gh workflow run`: state workflow, repo, ref, inputs and environment, and ask to confirm. Then `gh run watch`.
 
-## Find workflows
-
-1. Check the active account and host: `gh auth status`
-2. List workflows across every repo the user can access (own, collaborator and org repos; archived skipped):
-   `bash <this-skill-dir>/scripts/list-workflows.sh [keyword]`
-   - Output: `owner/repo | name | path | state | description`, one line per workflow.
-   - Narrow it down: `--owner <org>`, `--repo owner/repo`, or a keyword (`deploy`, `terraform`, `azure`, ...).
-   - Results are cached for 1 hour; `--refresh` rebuilds.
-3. Inside a cloned repo, `gh workflow list --json name,path,state` is enough.
-4. Only for a workflow that looks relevant, read what it does and its inputs:
-   `gh workflow view "<name>" -R owner/repo --yaml`
-5. Recent runs, if useful: `gh run list -R owner/repo --workflow "<name>" --limit 5`
-
-## Rules
-
-- Prefer an existing workflow, including one in another repo or a reusable workflow (`on: workflow_call`), over new scripts or manual steps. Say which one you found and why it fits.
-- Before `gh workflow run`, state the workflow, repo, ref, inputs and target environment, and ask for confirmation. Always ask for production-like environments.
-- After triggering, follow it with `gh run watch` and report the result.
-- Keep output lean: show matching lines, not full YAML, unless asked.
-- When creating a new workflow, start the file with `# description: <one line>` so this skill can show it.
+Prefer an existing workflow (also reusable `workflow_call` ones in other repos) over scripts or manual steps. New workflows start with `# description: <one line>`.
