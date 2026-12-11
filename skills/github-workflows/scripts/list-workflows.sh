@@ -21,7 +21,7 @@ command -v gh >/dev/null || { echo "gh CLI not found" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "gh is not authenticated: run 'gh auth login'" >&2; exit 1; }
 
 host="${GH_HOST:-github.com}"
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/gitops-skill"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/github-workflows"
 cache="$cache_dir/${host//\//_}-${owner:-all}-${repo//\//_}.txt"
 mkdir -p "$cache_dir"
 
