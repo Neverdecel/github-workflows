@@ -1,6 +1,6 @@
 ---
 name: github-workflows
-description: Use before any deploy, pipeline, CI/CD, infra, cloud, secrets, config, GitOps or SecOps task, before writing a new workflow or script for such work, or when asked which GitHub Actions workflows exist. Lists every workflow available to the active gh user so existing ones get reused instead of rebuilt.
+description: Use before you deploy, release, migrate or change infra by hand, to check whether a GitHub Actions workflow already does it. Also when asked which workflows exist.
 ---
 
 # GitHub workflows discovery
