@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.2.0 — unreleased
+
+### Fixed
+- A rate-limited or denied scan no longer passes as a complete list: failed repos are reported, the result is marked partial and nothing is cached. Repos with Actions turned off (HTTP 404) still count as empty, not failed.
+- If the repository list itself can't be fetched, the script exits with an error instead of printing "no matching workflows".
+- `--owner` or `--repo` with no value now gives a clear error instead of `unbound variable`.
+- `--no-desc` and normal runs no longer share one cache file.
+
+### Changed
+- Default scope is repos you own or collaborate on. `--all` adds every org you belong to; `--owner ORG` covers one org.
+- GitHub-managed workflows (CodeQL, Dependabot, Copilot) are hidden unless you pass `--dynamic`.
+- Parallel scans drop from 8 to 4 (`PARALLEL` to change), to stay clear of secondary rate limits.
+- Workflow names and descriptions are cleaned (control characters stripped, `|` replaced, length capped), and the skill treats them as data.
+- The skill reads and runs workflows by file name, since names aren't unique. The output's path column is now called `file`.
+- The cache is written readable only by you.
+- SKILL.md has `license`, `compatibility` and `metadata` frontmatter.
+
+### Added
+- Script tests against a fake `gh` (`tests/run.sh`), plus Agent Skills spec validation in CI.
+- `npx skills add` install, a security section and a development section in the README.
+
+## 0.1.0 (untagged)
+
+- Initial version: the `github-workflows` skill, `list-workflows.sh` and `install.sh`.

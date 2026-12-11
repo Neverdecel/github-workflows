@@ -1,8 +1,14 @@
 # github-workflows
 
-An agent skill for GitOps people: it makes your coding agent aware of **every GitHub Actions workflow you have access to**, so it reuses what already exists instead of writing new scripts or doing things by hand.
+[![CI](https://github.com/Neverdecel/github-workflows/actions/workflows/ci.yml/badge.svg)](https://github.com/Neverdecel/github-workflows/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Agent Skills](https://img.shields.io/badge/Agent_Skills-SKILL.md-black)](https://agentskills.io)
 
-Works with [OpenCode](https://opencode.ai), Claude Code and any agent that supports the open [Agent Skills](https://agentskills.io) format.
+**Reuse your workflows instead of rebuilding them.**
+
+An agent skill for GitOps people: before your coding agent deploys, releases or changes infra by hand, it checks which GitHub Actions workflows you already have and offers to run one of those instead.
+
+Works with [OpenCode](https://opencode.ai), Claude Code, Codex and any agent that reads the open [Agent Skills](https://agentskills.io) format.
 
 ## The problem
 
@@ -10,52 +16,63 @@ You build good workflows: deploys, infra changes, secret rotation, config syncs.
 
 The usual fix is listing workflows in `AGENTS.md`. That bloats the file every session loads and goes stale the moment someone adds a workflow.
 
-## The approach
+## How it works
 
-- **Nothing in AGENTS.md.** The skill's description tells the agent when to load it: before deploy, pipeline, infra, cloud, config, GitOps or SecOps work.
-- **Live discovery.** The skill queries GitHub through `gh` for every repo the active user can reach (own, collaborator and org repos), so the list is never stale.
-- **Lean output.** One line per workflow: `owner/repo | name | path | state | description`.
+- **Nothing in AGENTS.md.** The skill's description tells the agent when to load it: before deploy, release, migration or infra work done by hand.
+- **Live discovery.** A script asks GitHub through `gh` which workflows exist, so the list is never stale.
+- **Lean output.** One line per workflow: `owner/repo | name | file | state | description`, capped at 40 lines.
 - **Safe by default.** The agent asks for confirmation before triggering any workflow.
-
-## Built to be cheap on tokens
-
-- **Short trigger.** Only the name and one-line description sit in context every session (a few dozen tokens). It triggers on the moment of manual action, not on every infra topic.
-- **Lean body.** The instructions are a handful of lines; the work happens in a script, not in the prompt.
-- **Compact output.** The script searches by keyword, strips the `.github/workflows/` prefix and caps output at 40 lines (`MAX_LINES` to change), with a hint to narrow the search.
-- **Details on demand.** Full YAML is read only for a workflow that looks like a match.
+- **Honest about gaps.** If GitHub rate-limits or denies part of the scan, the script says the result is partial and doesn't cache it, so the agent doesn't wrongly conclude a workflow is missing.
 
 ## Install
 
-Requirements: [`gh`](https://cli.github.com), authenticated with `gh auth login`.
+Requirements: bash and [`gh`](https://cli.github.com), authenticated with `gh auth login`.
+
+With the [`skills` CLI](https://github.com/vercel-labs/skills), which knows each agent's skill paths:
+
+```bash
+npx skills add Neverdecel/github-workflows
+```
+
+Or by hand:
 
 ```bash
 git clone https://github.com/Neverdecel/github-workflows.git
 cd github-workflows
 ./install.sh            # OpenCode: ~/.config/opencode/skills
 ./install.sh claude     # Claude Code: ~/.claude/skills
-./install.sh all        # OpenCode, Claude Code and ~/.agents/skills
+./install.sh agents     # cross-agent: ~/.agents/skills
+./install.sh all        # all three
 ```
 
-Restart your agent afterwards.
-
-For a single project, copy `skills/github-workflows` into the repo's `.opencode/skills/` (or `.claude/skills/`) instead.
+Restart your agent afterwards. For a single project, copy `skills/github-workflows` into the repo's `.opencode/skills/`, `.claude/skills/` or `.agents/skills/` instead.
 
 ## The helper script
 
-The skill ships a small script you can also run yourself:
+The skill ships `scripts/list-workflows.sh`, which you can also run yourself from the installed skill folder:
 
 ```bash
-list-workflows.sh                     # all workflows you can access
-list-workflows.sh deploy              # filter by keyword
-list-workflows.sh --owner my-org      # one org only
-list-workflows.sh --repo me/infra     # one repo
-list-workflows.sh --refresh           # ignore the 1-hour cache
-list-workflows.sh --no-desc           # faster: skip reading description lines
+SCRIPT=~/.config/opencode/skills/github-workflows/scripts/list-workflows.sh   # or your agent's skill dir
+
+$SCRIPT                      # workflows in repos you own or collaborate on
+$SCRIPT deploy               # filter by keyword
+$SCRIPT --owner my-org       # every repo of one org
+$SCRIPT --repo me/infra      # one repo
+$SCRIPT --all                # also every org you belong to (slow on big orgs)
+$SCRIPT --dynamic            # include GitHub-managed workflows (CodeQL, Dependabot, Copilot)
+$SCRIPT --no-desc            # fewer API calls: skip description lines
+$SCRIPT --refresh            # ignore the 1-hour cache
 ```
 
-Repos are scanned in parallel and results are cached for an hour in `~/.cache/github-workflows`. On a large org the first run can take a while; filter by `--owner` to speed it up.
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MAX_LINES` | `40` | Lines printed before the "narrow your search" hint |
+| `PARALLEL` | `4` | Repos scanned at once; lower it if you hit secondary rate limits |
+| `GH_HOST` | `github.com` | GitHub Enterprise Server host, as for `gh` itself |
 
-GitHub Enterprise Server: set `GH_HOST` to your host, as you would for `gh` itself.
+Results are cached for an hour in `~/.cache/github-workflows` (readable only by you, since it lists private repo names). Each scope and option set has its own cache file.
+
+**Cost on large orgs.** Reading descriptions takes one API call per workflow. On an org with hundreds of repos, use `--owner` with a keyword, or `--no-desc`, rather than `--all`.
 
 ## Descriptions (optional, recommended)
 
@@ -70,6 +87,19 @@ on:
 
 Workflows without this line still show up, with `-` as the description.
 
+## Security
+
+Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. Triggering a workflow always needs your confirmation. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
+
+## Development
+
+```bash
+bash tests/run.sh      # script tests against a fake gh: no network, no token
+shellcheck install.sh tests/*.sh skills/github-workflows/scripts/*.sh
+```
+
+CI also validates the skill against the Agent Skills spec with [`skills-ref`](https://github.com/agentskills/agentskills/tree/main/skills-ref). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
-MIT
+[MIT](LICENSE)
