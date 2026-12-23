@@ -3,6 +3,7 @@
 ## 0.2.0 — unreleased
 
 ### Fixed
+- A keyword with no match now lists the workflows that exist instead of a bare "no matching workflows", so a deploy workflow called "Promote to prd" isn't missed.
 - A rate-limited or denied scan no longer passes as a complete list: failed repos are reported, the result is marked partial and nothing is cached. Repos with Actions turned off (HTTP 404) still count as empty, not failed.
 - If the repository list itself can't be fetched, the script exits with an error instead of printing "no matching workflows".
 - `--owner` or `--repo` with no value now gives a clear error instead of `unbound variable`.

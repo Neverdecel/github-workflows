@@ -66,6 +66,14 @@ out=$(bash "$script" deploy 2>&1)
 check  "keyword filter"                       "deploy.yml" "$out"
 refute "keyword filter drops others"          "lint.yml" "$out"
 check  "full result is cached"                "mine" "$(ls "$work/cache/github-workflows/")"
+out=$(bash "$script" promote 2>&1)
+check  "no match says so"                     "no workflow matches the keyword; all 2 in scope" "$out"
+check  "no match lists what exists"           "me/tools | Deploy | deploy.yml" "$out"
+check  "no match still hints at org repos"    "add --all or --owner ORG" "$out"
+out=$(MAX_LINES=1 bash "$script" promote 2>&1)
+check  "no-match list respects MAX_LINES"     "... 1 more" "$out"
+out=$(bash "$script" --repo me/noactions deploy 2>&1)
+check  "nothing in scope: plain message"      "no matching workflows" "$out"
 : > "$FAKE_LOG"
 bash "$script" lint >/dev/null
 refute "second run uses the cache"            "actions/workflows" "$(cat "$FAKE_LOG")"

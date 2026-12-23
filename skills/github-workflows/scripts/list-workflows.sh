@@ -137,6 +137,15 @@ fi
 max="${MAX_LINES:-40}"
 if [[ -n "$keyword" ]]; then out=$(grep -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
 total=$(printf '%s' "$out" | grep -c . || true)
+no_match=0
+if (( total == 0 )) && [[ -n "$keyword" && -s "$src" ]]; then
+  # The right workflow may use other words ("Promote to prd" for a deploy), so
+  # show what exists instead of implying there is nothing.
+  no_match=1
+  out=$(cat "$src")
+  total=$(grep -c . "$src" || true)
+  echo "no workflow matches the keyword; all $total in scope, check for one that does the job under another name:"
+fi
 if (( total == 0 )); then
   echo "no matching workflows"
 else
@@ -149,6 +158,6 @@ if (( failed > 0 )); then
   echo "(partial: $failed repo(s) failed; rerun later or narrow with --owner/--repo)"
 fi
 if [[ -z "$repo$owner" ]] && (( ! all )); then
-  [[ $total == 0 ]] && echo "(searched your own and collaborator repos; add --all or --owner ORG for org repos)"
+  (( total == 0 || no_match )) && echo "(searched your own and collaborator repos; add --all or --owner ORG for org repos)"
 fi
 exit 0
