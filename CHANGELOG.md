@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 — unreleased
+## 0.2.0 — 2026-12-23
 
 ### Fixed
 - A keyword with no match now lists the workflows that exist instead of a bare "no matching workflows", so a deploy workflow called "Promote to prd" isn't missed.
