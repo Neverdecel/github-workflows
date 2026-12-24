@@ -33,6 +33,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# At most 18 digits, so the number fits in bash arithmetic. No leading zero: bash
+# reads 010 as octal, head does not.
+max="${MAX_LINES:-40}"
+[[ "$max" =~ ^[1-9][0-9]{0,17}$ ]] || {
+  echo "MAX_LINES must be a whole number, 1 or more (no leading zeros, at most 18 digits), not '$max'" >&2
+  exit 2
+}
+
 command -v gh >/dev/null || { echo "gh CLI not found: https://cli.github.com" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "gh is not authenticated: run 'gh auth login'" >&2; exit 1; }
 
@@ -142,7 +150,6 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
 fi
 
 # Keep output small: it lands in the agent's context.
-max="${MAX_LINES:-40}"
 # -a: a cache written under LC_ALL=C can end a long name inside a character.
 if [[ -n "$keyword" ]]; then out=$(grep -a -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
 total=$(printf '%s' "$out" | grep -c . || true)

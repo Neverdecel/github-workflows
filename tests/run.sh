@@ -113,6 +113,22 @@ check  "--owner without value exits 2"       "2" "$rc"
 out=$(bash "$script" --owner acme --refresh 2>&1)
 check  "--owner lists that org"              "acme/infra | Terraform" "$out"
 
+# A bad MAX_LINES must fail before any API call, not print a wrong or empty list.
+for value in abc 0 -5 1.5 1k 08 010 ' ' 99999999999999999999; do
+  : > "$FAKE_LOG"
+  rc=0; out=$(MAX_LINES="$value" bash "$script" --repo me/tools 2>"$work/err") || rc=$?
+  check "MAX_LINES='$value' exits 2, no list" "rc=2 out=." "rc=$rc out=$out."
+  check "MAX_LINES='$value' says why"       "MAX_LINES must be a whole number, 1 or more" "$(cat "$work/err")"
+  check "MAX_LINES='$value' makes no API call" "calls=." "calls=$(cat "$FAKE_LOG")."
+done
+for value in '' 2 100 999999999999999999; do
+  rc=0; out=$(MAX_LINES="$value" bash "$script" --repo me/tools 2>&1) || rc=$?
+  check "MAX_LINES='$value' lists all 2 rows" "rc=0 n=2." "rc=$rc n=$(grep -c '^me/tools' <<< "$out")."
+  refute "MAX_LINES='$value' cuts nothing"  " more;" "$out"
+done
+out=$(MAX_LINES=abc bash "$script" --help 2>&1)
+check  "--help works with a bad MAX_LINES"   "Usage: list-workflows.sh" "$out"
+
 # Both outputs below are larger than a pipe buffer (64 KB), so a writer that feeds
 # `head` gets SIGPIPE, and pipefail turns that into a silent exit 141.
 rc=0; out=$(bash "$script" --repo big/mono --no-desc 2>&1) || rc=$?
