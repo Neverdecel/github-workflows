@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Large results no longer end the script early with exit code 141. A long list now always gets its "... more" line, and a scan with many failed repos still prints the results it has and the partial note.
+
 ## 0.2.0 — 2026-12-23
 
 ### Fixed

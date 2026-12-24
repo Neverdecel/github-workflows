@@ -128,7 +128,7 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
     src="$tmp/rows"
     {
       echo "warning: $failed repo(s) could not be read fully (rate limit or permissions); results are partial and were not cached:"
-      grep '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /' | head -n 5
+      grep -m5 '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /'
     } >&2
   fi
 fi
@@ -149,7 +149,9 @@ fi
 if (( total == 0 )); then
   echo "no matching workflows"
 else
-  printf '%s\n' "$out" | head -n "$max" | sed 's/ | \.github\/workflows\// | /'
+  # Not `printf | head`: head closes the pipe early, and with pipefail the SIGPIPE
+  # would end the script before the "... more" and "(partial" lines.
+  head -n "$max" <<< "$out" | sed 's/ | \.github\/workflows\// | /'
   if (( total > max )); then
     echo "... $((total - max)) more; narrow with a keyword, --owner or --repo (or set MAX_LINES)"
   fi

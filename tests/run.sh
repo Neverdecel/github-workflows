@@ -15,7 +15,13 @@ cat > "$work/bin/gh" <<'FAKE'
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
   "auth status") exit 0 ;;
-  "repo list")   printf 'acme/infra\nacme/app\n'; exit 0 ;;
+  "repo list")
+    if [[ "$3" == limited ]]; then
+      printf "limited/$(printf 'x%.0s' {1..225})-%03d\n" {1..350}
+    else
+      printf 'acme/infra\nacme/app\n'
+    fi
+    exit 0 ;;
 esac
 [[ "$1" == api ]] || { echo "fake gh: unexpected $*" >&2; exit 1; }
 case "$2" in
@@ -27,6 +33,10 @@ case "$2" in
     printf 'CodeQL\tdynamic/github-code-scanning/codeql\tactive\n' ;;
   repos/acme/infra/actions/workflows)
     printf 'Terraform\t.github/workflows/tf.yml\tactive\n' ;;
+  repos/big/mono/actions/workflows)
+    printf "Job\t.github/workflows/$(printf 'x%.0s' {1..225})-%04d.yml\tactive\n" {1..400} ;;
+  repos/limited/*/actions/workflows)
+    echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
     [[ -n "${FAKE_FIXED:-}" ]] && exit 0
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
@@ -95,6 +105,17 @@ check  "--owner without value exits 2"       "2" "$rc"
 
 out=$(bash "$script" --owner acme --refresh 2>&1)
 check  "--owner lists that org"              "acme/infra | Terraform" "$out"
+
+# Both outputs below are larger than a pipe buffer (64 KB), so a writer that feeds
+# `head` gets SIGPIPE, and pipefail turns that into a silent exit 141.
+rc=0; out=$(bash "$script" --repo big/mono --no-desc 2>&1) || rc=$?
+check  "large list exits 0"                  "rc=0" "rc=$rc"
+check  "large list says it was cut"          "... 360 more" "$out"
+
+rc=0; out=$(bash "$script" --owner limited 2>"$work/err") || rc=$?
+check  "many failed repos exits 0"           "rc=0" "rc=$rc"
+check  "many failed repos: partial note"     "(partial: 350 repo(s) failed" "$out"
+check  "many failed repos: header + 5 names"    "n=6." "n=$(grep -c . "$work/err")."
 
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
