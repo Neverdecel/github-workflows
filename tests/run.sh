@@ -35,6 +35,9 @@ case "$2" in
     printf 'Terraform\t.github/workflows/tf.yml\tactive\n' ;;
   repos/big/mono/actions/workflows)
     printf "Job\t.github/workflows/$(printf 'x%.0s' {1..225})-%04d.yml\tactive\n" {1..400} ;;
+  repos/intl/app/actions/workflows)
+    printf "Deploy $(printf 'é%.0s' {1..100})\t.github/workflows/long-name.yml\tactive\n"
+    printf 'Build\t.github/workflows/long-desc.yml\tactive\n' ;;
   repos/limited/*/actions/workflows)
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
@@ -44,6 +47,9 @@ case "$2" in
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/me/tools/contents/.github/workflows/deploy.yml)
     printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
+  repos/intl/app/contents/.github/workflows/long-desc.yml)
+    printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
+  repos/intl/app/contents/*) printf 'name: x\n' ;;
   repos/me/tools/contents/*) printf 'name: Lint\n' ;;
   repos/acme/infra/contents/*) printf '# Description: Applies infra\n' ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
@@ -116,6 +122,21 @@ rc=0; out=$(bash "$script" --owner limited 2>"$work/err") || rc=$?
 check  "many failed repos exits 0"           "rc=0" "rc=$rc"
 check  "many failed repos: partial note"     "(partial: 350 repo(s) failed" "$out"
 check  "many failed repos: header + 5 names"    "n=6." "n=$(grep -c . "$work/err")."
+
+# A long non-ASCII name or description must not cost the workflow its row. Many
+# coreutils versions count bytes in `cut -c`; this `cut` does so on every machine.
+mkdir "$work/bytes"
+printf '#!/bin/sh\nLC_ALL=C exec %s "$@"\n' "$(command -v cut)" > "$work/bytes/cut"
+chmod +x "$work/bytes/cut"
+out=$(PATH="$work/bytes:$PATH" LC_ALL=C.UTF-8 bash "$script" --repo intl/app 2>&1)
+check  "long non-ASCII name is listed"       "é | long-name.yml | active | -" "$out"
+check  "long non-ASCII description is listed" "Build | long-desc.yml | active | xé" "$out"
+
+# The cache can come from a run in another locale.
+LC_ALL=C bash "$script" --repo intl/app --refresh >/dev/null 2>&1
+out=$(LC_ALL=C.UTF-8 bash "$script" --repo intl/app build 2>&1)
+check  "keyword finds a row cached in the C locale" "Build | long-desc.yml" "$out"
+refute "keyword with a C cache is a match"   "no workflow matches" "$out"
 
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi

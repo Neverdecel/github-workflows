@@ -48,8 +48,14 @@ mkdir -p "$cache_dir"
 
 # Workflow names and descriptions come from repo contents and land in an agent's
 # context: strip control characters and the column separator, and cap the length.
+# Not `cut -c`: it counts bytes in many coreutils versions and can cut a character in
+# two. grep then treats the row as binary data and drops it from the list.
 # shellcheck disable=SC2329  # run in xargs child shells via export -f
-clean() { printf '%s' "$1" | tr -d '\000-\037\177' | tr '|' '/' | cut -c "1-$2"; }
+clean() {
+  local s
+  s=$(printf '%s' "$1" | tr -d '\000-\037\177' | tr '|' '/')
+  printf '%s\n' "${s:0:$2}"
+}
 export -f clean
 
 # shellcheck disable=SC2329
@@ -135,7 +141,8 @@ fi
 
 # Keep output small: it lands in the agent's context.
 max="${MAX_LINES:-40}"
-if [[ -n "$keyword" ]]; then out=$(grep -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
+# -a: a cache written under LC_ALL=C can end a long name inside a character.
+if [[ -n "$keyword" ]]; then out=$(grep -a -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
 total=$(printf '%s' "$out" | grep -c . || true)
 no_match=0
 if (( total == 0 )) && [[ -n "$keyword" && -s "$src" ]]; then
