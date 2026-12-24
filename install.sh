@@ -3,8 +3,37 @@
 # Usage: ./install.sh [opencode|claude|agents|all]   (default: opencode)
 set -euo pipefail
 
-src="$(cd "$(dirname "$0")" && pwd)/skills/github-workflows"
+# pwd -P: the path must stay valid when an installed symlink to this clone is replaced.
+src="$(cd "$(dirname "$0")" && pwd -P)/skills/github-workflows"
 target="${1:-opencode}"
+
+opencode="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills"
+claude="$HOME/.claude/skills"
+agents="$HOME/.agents/skills"
+
+case "$target" in
+  opencode) dirs=("$opencode") ;;
+  claude)   dirs=("$claude") ;;
+  agents)   dirs=("$agents") ;;
+  all)      dirs=("$opencode" "$claude" "$agents") ;;
+  *) echo "Unknown target: $target (use opencode, claude, agents or all)" >&2; exit 1 ;;
+esac
+
+# Installing replaces $1/github-workflows. Stop if that folder is, or contains, the
+# source. -ef compares the folders themselves, so symlinked parents are found too.
+check_dir() {
+  local dest="$1/github-workflows" dir="$src"
+  [[ -L "$dest" ]] && return 0   # only the link is replaced, not what it points to
+  while :; do
+    if [[ "$dir" -ef "$dest" ]]; then
+      echo "Error: $dest contains the files to install, and installing would delete it." >&2
+      echo "Nothing was changed. Move this clone out of the skills folder and run install.sh again." >&2
+      exit 1
+    fi
+    [[ "$dir" == / ]] && return 0
+    dir="$(dirname "$dir")"
+  done
+}
 
 install_to() {
   mkdir -p "$1"
@@ -14,14 +43,8 @@ install_to() {
   echo "Installed to $1/github-workflows"
 }
 
-case "$target" in
-  opencode) install_to "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills" ;;
-  claude)   install_to "$HOME/.claude/skills" ;;
-  agents)   install_to "$HOME/.agents/skills" ;;
-  all)      install_to "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills"
-            install_to "$HOME/.claude/skills"
-            install_to "$HOME/.agents/skills" ;;
-  *) echo "Unknown target: $target (use opencode, claude, agents or all)" >&2; exit 1 ;;
-esac
+# Check every target before changing the first one.
+for dir in "${dirs[@]}"; do check_dir "$dir"; done
+for dir in "${dirs[@]}"; do install_to "$dir"; done
 
 echo "Restart your agent so it picks up the skill."

@@ -94,7 +94,7 @@ Workflow names and descriptions come from repository contents, so anyone who can
 ## Development
 
 ```bash
-bash tests/run.sh      # script tests against a fake gh: no network, no token
+bash tests/run.sh      # script tests with a fake gh and temporary homes: no network, no token
 shellcheck install.sh tests/*.sh skills/github-workflows/scripts/*.sh
 ```
 

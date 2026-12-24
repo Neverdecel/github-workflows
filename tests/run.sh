@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for list-workflows.sh against a fake `gh` (no network, no token).
+# Tests for list-workflows.sh against a fake `gh` (no network, no token), and for
+# install.sh in temporary home folders.
 # Usage: tests/run.sh
 set -euo pipefail
 
@@ -155,6 +156,57 @@ LC_ALL=C bash "$script" --repo intl/app --refresh >/dev/null 2>&1
 out=$(LC_ALL=C.UTF-8 bash "$script" --repo intl/app build 2>&1)
 check  "keyword finds a row cached in the C locale" "Build | long-desc.yml" "$out"
 refute "keyword with a C cache is a match"   "no workflow matches" "$out"
+
+# install.sh replaces the installed skill, but must never delete the clone it runs from.
+new_clone() { # folder
+  mkdir -p "$1"
+  cp -R "$root/install.sh" "$root/skills" "$1/"
+  echo work > "$1/my-notes.txt"
+}
+run_install() { # home, clone, target; sets rc and out
+  rc=0; out=$(cd "$2" && HOME="$1" XDG_CONFIG_HOME="$1/.config" ./install.sh "$3" 2>&1) || rc=$?
+}
+same_skill() { diff -r "$root/skills/github-workflows" "$1" >/dev/null 2>&1 && echo same || echo different; }
+
+home="$work/home-normal"; new_clone "$home/src/github-workflows"
+for run in first second; do
+  run_install "$home" "$home/src/github-workflows" all
+  check "install all, $run run: exits 0"     "rc=0" "rc=$rc"
+  for dir in .config/opencode .claude .agents; do
+    check "install all, $run run: $dir"      "same" "$(same_skill "$home/$dir/skills/github-workflows")"
+    echo old > "$home/$dir/skills/github-workflows/old-file"
+  done
+done
+run_install "$home" "$home/src/github-workflows" nope
+check  "install to an unknown target fails"  "rc=1 Unknown target: nope" "rc=$rc $out"
+
+for dir in .config/opencode .claude .agents; do
+  name="${dir##*[./]}"
+  home="$work/home-$name"; clone="$home/$dir/skills/github-workflows"; new_clone "$clone"
+  for target in "$name" all; do
+    run_install "$home" "$clone" "$target"
+    check "clone in $dir/skills, $target: stops" "rc=1 Error: $clone contains the files to install" "rc=$rc $out"
+    check "clone in $dir/skills, $target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+    check "clone in $dir/skills, $target: installs nothing" "n=1." "n=$(find "$home" -name install.sh -o -name SKILL.md ! -path "$clone/*" | grep -c .)."
+  done
+done
+
+# The skills folder is a symlink to the folder that holds the clone, or to the clone's skills/.
+for link in src src/github-workflows/skills; do
+  home="$work/home-link-${link##*/}"; clone="$home/src/github-workflows"; new_clone "$clone"
+  mkdir "$home/.claude"; ln -s "$home/$link" "$home/.claude/skills"
+  run_install "$home" "$clone" claude
+  check "skills folder links to $link: stops" "rc=1 Error:" "rc=$rc $out"
+  check "skills folder links to $link: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+done
+
+# The installed skill is a symlink to the clone: only the link is replaced.
+home="$work/home-linked-skill"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir -p "$home/.claude/skills"; ln -s "$clone" "$home/.claude/skills/github-workflows"
+run_install "$home" "$home/.claude/skills/github-workflows" claude
+check  "linked skill: exits 0"               "rc=0" "rc=$rc"
+check  "linked skill: replaced by a copy"    "same" "$([[ -L "$home/.claude/skills/github-workflows" ]] || same_skill "$home/.claude/skills/github-workflows")"
+check  "linked skill: clone stays"           "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
 
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
