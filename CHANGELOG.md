@@ -4,6 +4,7 @@
 
 ### Fixed
 - Large results no longer end the script early with exit code 141. A long list now always gets its "... more" line, and a scan with many failed repos still prints the results it has and the partial note.
+- A workflow with a long non-ASCII name or description no longer disappears from the list. Many versions of `cut` could cut a character in two, and `grep` then dropped the row. A keyword search also finds such a row when the cache was written in another locale.
 
 ## 0.2.0 — 2026-12-23
 
