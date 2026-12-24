@@ -125,7 +125,9 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
   # shellcheck disable=SC2016  # $1..$3 expand inside the child bash, on purpose
   sort -u "$tmp/repos" | xargs -r -P "${PARALLEL:-4}" -I{} \
     bash -c 'list_repo "$1" "$2" "$3"' _ {} "$desc" "$dynamic" > "$tmp/raw"
-  grep -v '^!' "$tmp/raw" | sort > "$tmp/rows" || true
+  # -a: names are UTF-8, which is not valid text in every locale. Without it grep
+  # drops such rows as binary data.
+  grep -a -v '^!' "$tmp/raw" | sort > "$tmp/rows" || true
   failed=$(grep -c '^!FAILED' "$tmp/raw" || true)
   if (( failed == 0 )); then
     mv "$tmp/rows" "$cache"
@@ -134,7 +136,7 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
     src="$tmp/rows"
     {
       echo "warning: $failed repo(s) could not be read fully (rate limit or permissions); results are partial and were not cached:"
-      grep -m5 '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /'
+      grep -a -m5 '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /'
     } >&2
   fi
 fi

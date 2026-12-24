@@ -37,7 +37,8 @@ case "$2" in
     printf "Job\t.github/workflows/$(printf 'x%.0s' {1..225})-%04d.yml\tactive\n" {1..400} ;;
   repos/intl/app/actions/workflows)
     printf "Deploy $(printf 'é%.0s' {1..100})\t.github/workflows/long-name.yml\tactive\n"
-    printf 'Build\t.github/workflows/long-desc.yml\tactive\n' ;;
+    printf 'Build\t.github/workflows/long-desc.yml\tactive\n'
+    printf 'Bytes \xe2\x80 end\t.github/workflows/bytes.yml\tactive\n' ;;
   repos/limited/*/actions/workflows)
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
@@ -129,8 +130,9 @@ mkdir "$work/bytes"
 printf '#!/bin/sh\nLC_ALL=C exec %s "$@"\n' "$(command -v cut)" > "$work/bytes/cut"
 chmod +x "$work/bytes/cut"
 out=$(PATH="$work/bytes:$PATH" LC_ALL=C.UTF-8 bash "$script" --repo intl/app 2>&1)
-check  "long non-ASCII name is listed"       "é | long-name.yml | active | -" "$out"
-check  "long non-ASCII description is listed" "Build | long-desc.yml | active | xé" "$out"
+check  "long non-ASCII name: 80 characters"  "| Deploy $(printf 'é%.0s' {1..73}) | long-name.yml | active | -" "$out"
+check  "long non-ASCII description: 120 characters" "long-desc.yml | active | x$(printf 'é%.0s' {1..119})." "${out//$'\n'/.}."
+check  "name that is invalid in the locale is listed" "| bytes.yml | active | -" "$out"
 
 # The cache can come from a run in another locale.
 LC_ALL=C bash "$script" --repo intl/app --refresh >/dev/null 2>&1
