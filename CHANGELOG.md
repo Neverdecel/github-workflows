@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-25
+
+### Added
+- The repository is now also a Claude Code plugin and its own plugin marketplace, so Claude Code can install the skill with one command. The other install methods stay the same.
+- `SECURITY.md`: how to report a vulnerability privately, and what is in scope.
+- `PRIVACY.md`: what the script reads, where requests go, what it stores and how to delete it. `plugin.json` links to it.
+- An icon for the plugin listing: a command prompt with a small workflow.
 
 ### Fixed
 - `install.sh` no longer replaces another git clone in the target skills folder, with its local changes. It stops with an error before it changes any target. An installed copy is still replaced without a question.
@@ -10,6 +16,7 @@
 - A description of only `-n` or `-e` now shows. Before, it was empty.
 - The cache has a new file name, so rows from an older version are not shown after an update. The old files stay in `~/.cache/github-workflows` and can be deleted.
 - `SKILL.md` puts quotes around the file name in the `gh` commands.
+- The README now says clearly that the script does the cleaning, and that only treating text as data and asking first are instructions to the model.
 - A workflow with an empty name is now in the list, with `-` as its name.
 - A keyword such as `github` or `workflows` no longer matches every row through the hidden `.github/workflows/` part of the path. A full path still works as a keyword.
 - A workflow without a `name:` line, for which GitHub gives the path as the name, now shows the short file name in both columns.
