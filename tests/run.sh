@@ -280,6 +280,33 @@ for bad in badcp badmv; do
   done
 done
 
+# A signal sent only to install.sh while mv runs: cleanup must wait until mv has ended, or it
+# can delete the skill that mv is moving. The fake mv gives cleanup time to start too early.
+mkdir "$work/sigmv" "$work/badrm"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\ncase "$2" in */old)\n  kill -"$SIG" "$PPID"; sleep 0.2\n  [ -d "${2%%/old}" ] || echo "cleanup ran during mv" ;;\nesac\nexec %s "$@"\n' "$(command -v mv)" > "$work/sigmv/mv"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$2" in */.github-workflows.*) echo "rm: failed" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$work/badrm/rm"
+chmod +x "$work/sigmv/mv" "$work/badrm/rm"
+for sig in "HUP 129" "TERM 143"; do
+  home="$work/home-sig-${sig% *}"; new_clone "$home/src"
+  skill="$home/.claude/skills/github-workflows"; mkdir -p "$skill"; echo untouched > "$skill/marker"
+  run_from "$home" "$home/src" env SIG="${sig% *}" PATH="$work/sigmv:$PATH" ./install.sh claude
+  check  "${sig% *} during the swap: exit code" "rc=${sig#* }." "rc=$rc."
+  refute "${sig% *} during the swap: cleanup waits for mv" "cleanup ran during mv" "$out"
+  check  "${sig% *} during the swap: skill stays" "untouched [github-workflows]" "$(cat "$skill/marker" 2>&1) [$(ls -A "$home/.claude/skills")]"
+done
+
+# Old files that can't be removed (a read-only subfolder) must not stop the other targets.
+home="$work/home-badrm"; new_clone "$home/src"
+run_install "$home" "$home/src" all
+run_from "$home" "$home/src" env PATH="$work/badrm:$PATH" ./install.sh all
+check  "old files stay behind: exits 0"      "rc=0" "rc=$rc"
+for dir in .config/opencode .claude .agents; do
+  check "old files stay behind: warns for $dir" "Warning: could not remove the old files in $home/$dir/skills/.github-workflows." "$out"
+  check "old files stay behind: $dir installed" "Installed to $home/$dir/skills/github-workflows" "$out"
+done
+
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
 echo "all tests passed"

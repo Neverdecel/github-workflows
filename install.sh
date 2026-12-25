@@ -33,8 +33,7 @@ esac
 check_dir() {
   local dest="$1/github-workflows" dir
   [[ -L "$dest" ]] && return 0   # only the link is replaced, not what it points to
-  for dir in "$here" "$here/skills" "$src"; do
-    dir="$(cd "$dir" && pwd -P)"
+  for dir in "$here" "$src"; do
     while :; do
       if [[ "$dir" -ef "$dest" ]]; then
         echo "Error: $dest contains install.sh or the files to install, and installing would delete them." >&2
@@ -63,11 +62,11 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+# With a trap set, bash first waits for the running command, so cleanup never races with mv.
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 
 # Copy first, then swap by renaming, so that a failed copy leaves the old skill in place.
-# Only kill -9 or a power cut can leave the temporary folder behind. Its name starts with a
-# dot and the skill is one level deeper, so it is not at the path of an installed skill, and
-# old/ in it can be the only copy of the previous skill. So it is not removed later.
+# A leftover temporary folder is not removed later: old/ in it can be the only copy.
 install_to() {
   dest="$1/github-workflows"
   mkdir -p "$1"
@@ -78,7 +77,7 @@ install_to() {
   chmod +x "$tmp/new/scripts/"*.sh
   if exists "$dest"; then mv "$dest" "$tmp/old"; fi
   mv "$tmp/new" "$dest"
-  rm -rf "$tmp"
+  rm -rf "$tmp" || echo "Warning: could not remove the old files in $tmp" >&2
   tmp=""
   echo "Installed to $dest"
 }
