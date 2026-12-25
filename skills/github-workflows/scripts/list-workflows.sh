@@ -58,13 +58,27 @@ mkdir -p "$cache_dir"
 # context: strip control characters and the column separator, and cap the length.
 # Not `cut -c`: it counts bytes in many coreutils versions and can cut a character in
 # two. grep then treats the row as binary data and drops it from the list.
+# LC_ALL=C on tr, sed and sort: a file can hold bytes that are not valid UTF-8, and BSD
+# versions stop at such a byte in a UTF-8 locale. All our patterns are ASCII.
 # shellcheck disable=SC2329  # run in xargs child shells via export -f
 clean() {
   local s
-  s=$(printf '%s' "$1" | tr -d '\000-\037\177' | tr '|' '/')
+  s=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C tr '|' '/')
   printf '%s\n' "${s:0:$2}"
 }
 export -f clean
+
+# shellcheck disable=SC2329
+safe_file() {
+  # Print a file name for the file column. Git allows control characters and "|" in names.
+  # Such a name can't be used in a later command, so mark it: a silently changed name
+  # could be the name of another workflow. A backslash counts too: @tsv adds or doubles it.
+  local s
+  # shellcheck disable=SC1003  # two backslashes for tr, not an escaped quote
+  s=$(printf '%s' "$1" | LC_ALL=C tr '\000-\037\177|\\' '?')
+  if [[ "$s" == "$1" ]]; then printf '%s\n' "$1"; else printf '[unsafe file name: %s]\n' "${s#.github/workflows/}"; fi
+}
+export -f safe_file
 
 # shellcheck disable=SC2329
 describe() {
@@ -77,7 +91,7 @@ describe() {
     rm -f "$err"; echo "-"; return 1
   fi
   rm -f "$err"
-  d=$(printf '%s\n' "$body" | head -n 5 | grep -m1 -i '^# *description:' | sed 's/^#[^:]*: *//') || true
+  d=$(printf '%s\n' "$body" | head -n 5 | LC_ALL=C grep -a -m1 -i '^# *description:' | LC_ALL=C sed 's/^#[^:]*: *//') || true
   d=$(clean "$d" 120)
   echo "${d:--}"
 }
@@ -86,21 +100,24 @@ describe() {
 list_repo() {
   # Print one row per workflow. On a read error print "!FAILED owner/repo" instead,
   # so the caller can report partial results and skip the cache.
-  local r="$1" want_desc="$2" dyn="$3" err rows name path state d partial=0
+  local r="$1" want_desc="$2" dyn="$3" err rows row name path file state d partial=0
   err=$(mktemp)
   if ! rows=$(gh api "repos/$r/actions/workflows" --paginate \
                 -q '.workflows[] | [.name, .path, .state] | @tsv' 2>"$err"); then
     if grep -q 'HTTP 404' "$err"; then rows=""; else echo "!FAILED $r"; rm -f "$err"; return 0; fi
   fi
   rm -f "$err"
-  while IFS=$'\t' read -r name path state; do
+  # Not IFS=tab: read drops a leading tab, so an empty name would shift the columns.
+  while IFS= read -r row; do
+    name="${row%%$'\t'*}"; row="${row#*$'\t'}"
+    path="${row%%$'\t'*}"; state="${row#*$'\t'}"
     [[ -z "$path" ]] && continue
     [[ "$path" == .github/workflows/* || "$dyn" == 1 ]] || continue
-    d="-"
-    if [[ "$want_desc" == 1 && "$path" == .github/workflows/* ]]; then
+    name=$(clean "$name" 80); file=$(safe_file "$path"); d="-"
+    if [[ "$want_desc" == 1 && "$file" == "$path" && "$path" == .github/workflows/* ]]; then
       d=$(describe "$r" "$path") || partial=1
     fi
-    printf '%s | %s | %s | %s | %s\n' "$r" "$(clean "$name" 80)" "$path" "$state" "$d"
+    printf '%s | %s | %s | %s | %s\n' "$r" "${name:--}" "$file" "$state" "$d"
   done <<< "$rows"
   if (( partial )); then echo "!FAILED $r"; fi
   return 0
@@ -135,7 +152,7 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
     bash -c 'list_repo "$1" "$2" "$3"' _ {} "$desc" "$dynamic" > "$tmp/raw"
   # -a: names are UTF-8, which is not valid text in every locale. Without it grep
   # drops such rows as binary data.
-  grep -a -v '^!' "$tmp/raw" | sort > "$tmp/rows" || true
+  grep -a -v '^!' "$tmp/raw" | LC_ALL=C sort > "$tmp/rows" || true
   failed=$(grep -c '^!FAILED' "$tmp/raw" || true)
   if (( failed == 0 )); then
     mv "$tmp/rows" "$cache"
@@ -149,16 +166,22 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
   fi
 fi
 
+# Drop the folder prefix before the search, or "github" and "workflows" match every row.
+# GitHub uses the path as the name of a workflow without one, so drop it there too.
+rows=$(LC_ALL=C sed -e 's/^\([^|]*| \)\.github\/workflows\//\1/' \
+  -e 's/^\([^|]*|[^|]*| \)\.github\/workflows\//\1/' "$src")
+keyword="${keyword#.github/workflows/}"
+
 # Keep output small: it lands in the agent's context.
 # -a: a cache written under LC_ALL=C can end a long name inside a character.
-if [[ -n "$keyword" ]]; then out=$(grep -a -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
+if [[ -n "$keyword" ]]; then out=$(grep -a -i -F -- "$keyword" <<< "$rows" || true); else out="$rows"; fi
 total=$(printf '%s' "$out" | grep -c . || true)
 no_match=0
 if (( total == 0 )) && [[ -n "$keyword" && -s "$src" ]]; then
   # The right workflow may use other words ("Promote to prd" for a deploy), so
   # show what exists instead of implying there is nothing.
   no_match=1
-  out=$(cat "$src")
+  out="$rows"
   total=$(grep -c . "$src" || true)
   echo "no workflow matches the keyword; all $total in scope, check for one that does the job under another name:"
 fi
@@ -167,7 +190,7 @@ if (( total == 0 )); then
 else
   # Not `printf | head`: head closes the pipe early, and with pipefail the SIGPIPE
   # would end the script before the "... more" and "(partial" lines.
-  head -n "$max" <<< "$out" | sed 's/ | \.github\/workflows\// | /'
+  head -n "$max" <<< "$out"
   if (( total > max )); then
     echo "... $((total - max)) more; narrow with a keyword, --owner or --repo (or set MAX_LINES)"
   fi

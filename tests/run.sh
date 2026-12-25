@@ -40,6 +40,18 @@ case "$2" in
     printf "Deploy $(printf 'é%.0s' {1..100})\t.github/workflows/long-name.yml\tactive\n"
     printf 'Build\t.github/workflows/long-desc.yml\tactive\n'
     printf 'Bytes \xe2\x80 end\t.github/workflows/bytes.yml\tactive\n' ;;
+  repos/odd/desc/actions/workflows)
+    printf 'Coffee\t.github/workflows/coffee.yml\tactive\n' ;;
+  repos/odd/files/actions/workflows)
+    # @tsv prints a tab as \t and a backslash as \\, other control characters as they are.
+    printf 'Pipe\t.github/workflows/a|b.yml\tactive\n'
+    printf 'Escape\t.github/workflows/c\033d.yml\tactive\n'
+    printf 'Tab\t.github/workflows/e\\tf.yml\tactive\n'
+    printf 'Plain\t.github/workflows/my file-1.yml\tactive\n' ;;
+  repos/odd/names/actions/workflows)
+    printf '\t.github/workflows/empty.yml\tactive\n'
+    printf '.github/workflows/unnamed.yml\t.github/workflows/unnamed.yml\tactive\n'
+    printf 'GitHub release\t.github/workflows/release.yml\tactive\n' ;;
   repos/limited/*/actions/workflows)
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
@@ -51,6 +63,10 @@ case "$2" in
     printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
   repos/intl/app/contents/.github/workflows/long-desc.yml)
     printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
+  repos/odd/desc/contents/*) printf '# description: Caf\351 deploy to prod\n' ;;
+  repos/odd/files/contents/*my*) printf '# description: Fine\n' ;;
+  repos/odd/files/contents/*) echo "gh: invalid control character in URL" >&2; exit 1 ;;
+  repos/odd/names/contents/*) printf 'on: push\n' ;;
   repos/intl/app/contents/*) printf 'name: x\n' ;;
   repos/me/tools/contents/*) printf 'name: Lint\n' ;;
   repos/acme/infra/contents/*) printf '# Description: Applies infra\n' ;;
@@ -157,6 +173,42 @@ out=$(LC_ALL=C.UTF-8 bash "$script" --repo intl/app build 2>&1)
 check  "keyword finds a row cached in the C locale" "Build | long-desc.yml" "$out"
 refute "keyword with a C cache is a match"   "no workflow matches" "$out"
 
+# A description that is not valid UTF-8 (here Latin-1) gives the same row on every system.
+# The fake commands fail like BSD versions do in a UTF-8 locale. `sort -u` gets only repo names.
+mkdir "$work/bsd"
+for cmd in tr sed sort; do
+  # shellcheck disable=SC2016  # these expand inside the fake command
+  printf '#!/bin/sh\ncase "$LC_ALL $*" in "C "*|*" -u "*) exec %s "$@";; esac\necho "%s: Illegal byte sequence" >&2; exit 1\n' \
+    "$(command -v "$cmd")" "$cmd" > "$work/bsd/$cmd"
+  chmod +x "$work/bsd/$cmd"
+done
+want=$'odd/desc | Coffee | coffee.yml | active | Caf\351 deploy to prod.'
+for loc in C C.UTF-8; do
+  out=$(LC_ALL=$loc bash "$script" --repo odd/desc --refresh 2>&1) || true
+  check "description that is not UTF-8, $loc" "[$want" "[$out."
+  out=$(PATH="$work/bsd:$PATH" LC_ALL=$loc bash "$script" --repo odd/desc --refresh 2>&1) || true
+  check "description that is not UTF-8, $loc, BSD-like tools" "[$want" "[$out."
+done
+
+# A file name that can't be used in a command must not add a column or look like a real one.
+rc=0; out=$(bash "$script" --repo odd/files 2>&1) || rc=$?
+check  "file name with |"                    "| Pipe | [unsafe file name: a?b.yml] | active | -" "$out"
+check  "file name with a control character"  "| Escape | [unsafe file name: c?d.yml] | active | -" "$out"
+check  "file name with a tab"                "| Tab | [unsafe file name: e?tf.yml] | active | -" "$out"
+check  "file name with a space is not marked" "| Plain | my file-1.yml | active | Fine" "$out"
+refute "unsafe file names are not a failure" "partial" "$out"
+
+out=$(bash "$script" --repo odd/names 2>&1)
+check  "workflow with an empty name is listed" "odd/names | - | empty.yml | active | -" "$out"
+check  "path as name: prefix is gone in both columns" "odd/names | unnamed.yml | unnamed.yml | active | -" "$out"
+
+# The keyword searches what is shown, not the .github/workflows/ prefix.
+out=$(bash "$script" --repo odd/names github 2>&1)
+check  "keyword github: matches a name"      "GitHub release" "$out"
+refute "keyword github: not every row"       "unnamed.yml" "$out"
+out=$(bash "$script" --repo odd/names .github/workflows/empty.yml 2>&1)
+check  "keyword can be a full path"          "[odd/names | - | empty.yml | active | -]" "[$out]"
+
 # install.sh replaces the installed skill, but must never delete the clone it runs from.
 new_clone() { # folder
   mkdir -p "$1"
@@ -189,6 +241,16 @@ for dir in .config/opencode .claude .agents; do
     check "clone in $dir/skills, $target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
     check "clone in $dir/skills, $target: installs nothing" "n=1." "n=$(find "$home" -name install.sh -o -name SKILL.md ! -path "$clone/*" | grep -c .)."
   done
+done
+
+# Another clone in the target folder: stop before any target changes. In a worktree, .git is a file.
+for kind in folder file; do
+  home="$work/home-other-$kind"; new_clone "$home/src"; clone="$home/.agents/skills/github-workflows"; new_clone "$clone"
+  if [[ $kind == folder ]]; then mkdir "$clone/.git"; else echo "gitdir: x" > "$clone/.git"; fi
+  run_install "$home" "$home/src" all
+  check "other clone, .git $kind: stops"     "rc=1 Error: $clone is a git clone" "rc=$rc $out"
+  check "other clone, .git $kind: stays"     "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+  check "other clone, .git $kind: installs nothing" "n=0." "n=$(find "$home/.config" "$home/.claude" -name SKILL.md 2>/dev/null | grep -c .)."
 done
 
 # The skills folder is a symlink to the folder that holds the clone, or to the clone's skills/.

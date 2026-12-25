@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `install.sh` no longer replaces another git clone in the target skills folder, with its local changes. It stops with an error before it changes any target. An installed copy is still replaced without a question.
+- A description that is not valid UTF-8 now shows its text, the same on each system. Before, the list could show "Binary file (standard input) matches", `-` or a cut text.
+- A workflow file with a control character, `|` or `\` in its name now shows as `[unsafe file name: ...]`, with `?` for these characters, and its description is not read. Before, such a name could add a column.
+- A workflow with an empty name is now in the list, with `-` as its name.
+- A keyword such as `github` or `workflows` no longer matches every row through the hidden `.github/workflows/` part of the path. A full path still works as a keyword.
+- A workflow without a `name:` line, for which GitHub gives the path as the name, now shows the short file name in both columns.
+
 ## 0.2.1 — 2026-12-25
 
 ### Fixed
