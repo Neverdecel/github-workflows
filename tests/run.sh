@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for list-workflows.sh against a fake `gh` (no network, no token).
+# Tests for list-workflows.sh against a fake `gh` (no network, no token), and for
+# install.sh in temporary home folders.
 # Usage: tests/run.sh
 set -euo pipefail
 
@@ -15,7 +16,13 @@ cat > "$work/bin/gh" <<'FAKE'
 echo "$*" >> "$FAKE_LOG"
 case "$1 $2" in
   "auth status") exit 0 ;;
-  "repo list")   printf 'acme/infra\nacme/app\n'; exit 0 ;;
+  "repo list")
+    if [[ "$3" == limited ]]; then
+      printf "limited/$(printf 'x%.0s' {1..225})-%03d\n" {1..350}
+    else
+      printf 'acme/infra\nacme/app\n'
+    fi
+    exit 0 ;;
 esac
 [[ "$1" == api ]] || { echo "fake gh: unexpected $*" >&2; exit 1; }
 case "$2" in
@@ -27,6 +34,14 @@ case "$2" in
     printf 'CodeQL\tdynamic/github-code-scanning/codeql\tactive\n' ;;
   repos/acme/infra/actions/workflows)
     printf 'Terraform\t.github/workflows/tf.yml\tactive\n' ;;
+  repos/big/mono/actions/workflows)
+    printf "Job\t.github/workflows/$(printf 'x%.0s' {1..225})-%04d.yml\tactive\n" {1..400} ;;
+  repos/intl/app/actions/workflows)
+    printf "Deploy $(printf 'é%.0s' {1..100})\t.github/workflows/long-name.yml\tactive\n"
+    printf 'Build\t.github/workflows/long-desc.yml\tactive\n'
+    printf 'Bytes \xe2\x80 end\t.github/workflows/bytes.yml\tactive\n' ;;
+  repos/limited/*/actions/workflows)
+    echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
     [[ -n "${FAKE_FIXED:-}" ]] && exit 0
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
@@ -34,6 +49,9 @@ case "$2" in
     echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/me/tools/contents/.github/workflows/deploy.yml)
     printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
+  repos/intl/app/contents/.github/workflows/long-desc.yml)
+    printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
+  repos/intl/app/contents/*) printf 'name: x\n' ;;
   repos/me/tools/contents/*) printf 'name: Lint\n' ;;
   repos/acme/infra/contents/*) printf '# Description: Applies infra\n' ;;
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
@@ -95,6 +113,199 @@ check  "--owner without value exits 2"       "2" "$rc"
 
 out=$(bash "$script" --owner acme --refresh 2>&1)
 check  "--owner lists that org"              "acme/infra | Terraform" "$out"
+
+# A bad MAX_LINES must fail before any API call, not print a wrong or empty list.
+for value in abc 0 -5 1.5 1k 08 010 ' ' 99999999999999999999; do
+  : > "$FAKE_LOG"
+  rc=0; out=$(MAX_LINES="$value" bash "$script" --repo me/tools 2>"$work/err") || rc=$?
+  check "MAX_LINES='$value' exits 2, no list" "rc=2 out=." "rc=$rc out=$out."
+  check "MAX_LINES='$value' says why"       "MAX_LINES must be a whole number, 1 or more" "$(cat "$work/err")"
+  check "MAX_LINES='$value' makes no API call" "calls=." "calls=$(cat "$FAKE_LOG")."
+done
+for value in '' 2 100 999999999999999999; do
+  rc=0; out=$(MAX_LINES="$value" bash "$script" --repo me/tools 2>&1) || rc=$?
+  check "MAX_LINES='$value' lists all 2 rows" "rc=0 n=2." "rc=$rc n=$(grep -c '^me/tools' <<< "$out")."
+  refute "MAX_LINES='$value' cuts nothing"  " more;" "$out"
+done
+out=$(MAX_LINES=abc bash "$script" --help 2>&1)
+check  "--help works with a bad MAX_LINES"   "Usage: list-workflows.sh" "$out"
+
+# Both outputs below are larger than a pipe buffer (64 KB), so a writer that feeds
+# `head` gets SIGPIPE, and pipefail turns that into a silent exit 141.
+rc=0; out=$(bash "$script" --repo big/mono --no-desc 2>&1) || rc=$?
+check  "large list exits 0"                  "rc=0" "rc=$rc"
+check  "large list says it was cut"          "... 360 more" "$out"
+
+rc=0; out=$(bash "$script" --owner limited 2>"$work/err") || rc=$?
+check  "many failed repos exits 0"           "rc=0" "rc=$rc"
+check  "many failed repos: partial note"     "(partial: 350 repo(s) failed" "$out"
+check  "many failed repos: header + 5 names"    "n=6." "n=$(grep -c . "$work/err")."
+
+# A long non-ASCII name or description must not cost the workflow its row. Many
+# coreutils versions count bytes in `cut -c`; this `cut` does so on every machine.
+mkdir "$work/bytes"
+printf '#!/bin/sh\nLC_ALL=C exec %s "$@"\n' "$(command -v cut)" > "$work/bytes/cut"
+chmod +x "$work/bytes/cut"
+out=$(PATH="$work/bytes:$PATH" LC_ALL=C.UTF-8 bash "$script" --repo intl/app 2>&1)
+check  "long non-ASCII name: 80 characters"  "| Deploy $(printf 'é%.0s' {1..73}) | long-name.yml | active | -" "$out"
+check  "long non-ASCII description: 120 characters" "long-desc.yml | active | x$(printf 'é%.0s' {1..119})." "${out//$'\n'/.}."
+check  "name that is invalid in the locale is listed" "| bytes.yml | active | -" "$out"
+
+# The cache can come from a run in another locale.
+LC_ALL=C bash "$script" --repo intl/app --refresh >/dev/null 2>&1
+out=$(LC_ALL=C.UTF-8 bash "$script" --repo intl/app build 2>&1)
+check  "keyword finds a row cached in the C locale" "Build | long-desc.yml" "$out"
+refute "keyword with a C cache is a match"   "no workflow matches" "$out"
+
+# install.sh replaces the installed skill, but must never delete the clone it runs from.
+new_clone() { # folder
+  mkdir -p "$1"
+  cp -R "$root/install.sh" "$root/skills" "$1/"
+  echo work > "$1/my-notes.txt"
+}
+run_install() { # home, clone, target; sets rc and out
+  rc=0; out=$(cd "$2" && HOME="$1" XDG_CONFIG_HOME="$1/.config" ./install.sh "$3" 2>&1) || rc=$?
+}
+same_skill() { diff -r "$root/skills/github-workflows" "$1" >/dev/null 2>&1 && echo same || echo different; }
+
+home="$work/home-normal"; new_clone "$home/src/github-workflows"
+for run in first second; do
+  run_install "$home" "$home/src/github-workflows" all
+  check "install all, $run run: exits 0"     "rc=0" "rc=$rc"
+  for dir in .config/opencode .claude .agents; do
+    check "install all, $run run: $dir"      "same" "$(same_skill "$home/$dir/skills/github-workflows")"
+    echo old > "$home/$dir/skills/github-workflows/old-file"
+  done
+done
+run_install "$home" "$home/src/github-workflows" nope
+check  "install to an unknown target fails"  "rc=1 Unknown target: nope" "rc=$rc $out"
+
+for dir in .config/opencode .claude .agents; do
+  name="${dir##*[./]}"
+  home="$work/home-$name"; clone="$home/$dir/skills/github-workflows"; new_clone "$clone"
+  for target in "$name" all; do
+    run_install "$home" "$clone" "$target"
+    check "clone in $dir/skills, $target: stops" "rc=1 Error: $clone contains install.sh or the files to install" "rc=$rc $out"
+    check "clone in $dir/skills, $target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+    check "clone in $dir/skills, $target: installs nothing" "n=1." "n=$(find "$home" -name install.sh -o -name SKILL.md ! -path "$clone/*" | grep -c .)."
+  done
+done
+
+# The skills folder is a symlink to the folder that holds the clone, or to the clone's skills/.
+for link in src src/github-workflows/skills; do
+  home="$work/home-link-${link##*/}"; clone="$home/src/github-workflows"; new_clone "$clone"
+  mkdir "$home/.claude"; ln -s "$home/$link" "$home/.claude/skills"
+  run_install "$home" "$clone" claude
+  check "skills folder links to $link: stops" "rc=1 Error:" "rc=$rc $out"
+  check "skills folder links to $link: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+done
+
+# The installed skill is a symlink to the clone: only the link is replaced.
+home="$work/home-linked-skill"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir -p "$home/.claude/skills"; ln -s "$clone" "$home/.claude/skills/github-workflows"
+run_install "$home" "$home/.claude/skills/github-workflows" claude
+check  "linked skill: exits 0"               "rc=0" "rc=$rc"
+check  "linked skill: replaced by a copy"    "same" "$([[ -L "$home/.claude/skills/github-workflows" ]] || same_skill "$home/.claude/skills/github-workflows")"
+check  "linked skill: clone stays"           "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+
+# install.sh must find its own clone, or stop before it changes anything.
+run_from() { # home, folder, command...; sets rc and out
+  local h="$1" from="$2"; shift 2
+  rc=0; out=$(cd "$from" && HOME="$h" XDG_CONFIG_HOME="$h/.config" "$@" 2>&1) || rc=$?
+}
+
+home="$work/home-symlink"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir "$home/bin"; ln -s "$clone/install.sh" "$home/bin/inst"
+run_install "$home" "$clone" all
+for dir in .config/opencode .claude .agents; do echo untouched > "$home/$dir/skills/github-workflows/marker"; done
+run_from "$home" "$home" "$home/bin/inst" all
+check  "symlink to install.sh: stops"        "rc=1 Error: no skill to install" "rc=$rc $out"
+for dir in .config/opencode .claude .agents; do
+  check "symlink to install.sh: $dir stays"  "untouched" "$(cat "$home/$dir/skills/github-workflows/marker" 2>&1)"
+done
+check  "symlink to install.sh: clone stays"  "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+
+# Here the folder of the symlink does hold skills/github-workflows: a link to the clone.
+home="$work/home-symlink-near"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir -p "$home/.claude/skills"; ln -s "$clone/install.sh" "$home/.claude/install.sh"
+ln -s "$clone/skills/github-workflows" "$home/.claude/skills/github-workflows"
+run_from "$home" "$home" "$home/.claude/install.sh" claude
+check  "symlink next to a linked skill: exits 0" "rc=0" "rc=$rc"
+check  "symlink next to a linked skill: skill works" "same" "$(same_skill "$home/.claude/skills/github-workflows")"
+
+# With CDPATH set, a plain `cd github-workflows` can end up in another clone.
+home="$work/home-cdpath"; clone="$home/.claude/skills/github-workflows"; new_clone "$clone"
+other="$home/src/github-workflows"; new_clone "$other"
+echo other > "$other/skills/github-workflows/other-file"
+run_from "$home" "$home/.claude/skills" env CDPATH="$home/src" bash github-workflows/install.sh claude
+check  "CDPATH, clone in the target: stops"  "rc=1 Error: $clone contains install.sh or the files to install" "rc=$rc $out"
+check  "CDPATH, clone in the target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+home="$work/home-cdpath-away"; new_clone "$home/here/github-workflows"
+run_from "$home" "$home/here" env CDPATH="$other/.." bash github-workflows/install.sh claude
+check  "CDPATH, clone elsewhere: exits 0"    "rc=0" "rc=$rc"
+check  "CDPATH, clone elsewhere: installs its own files" "same" "$(same_skill "$home/.claude/skills/github-workflows")"
+
+# The clone is in the target, but its skills/ or skills/github-workflows links to a folder outside.
+for link in skills skills/github-workflows; do
+  home="$work/home-out-${link##*/}"; clone="$home/.claude/skills/github-workflows"; new_clone "$clone"
+  mv "$clone/$link" "$home/outside"; ln -s "$home/outside" "$clone/$link"
+  run_install "$home" "$clone" claude
+  check "clone with linked $link: stops"     "rc=1 Error: $clone contains install.sh" "rc=$rc $out"
+  check "clone with linked $link: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+done
+
+# A copy or a swap that fails must leave the installed skill, or the installed symlink, in
+# place. Fake commands, because root can read files without read permission.
+mkdir "$work/badcp" "$work/badmv"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"; echo part > "$last/SKILL.md"\necho "cp: disk full" >&2; exit 1\n' > "$work/badcp/cp"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\ncase "$1" in */new) echo "mv: failed" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$work/badmv/mv"
+chmod +x "$work/badcp/cp" "$work/badmv/mv"
+for bad in badcp badmv; do
+  for kind in folder link; do
+    home="$work/home-$bad-$kind"; clone="$home/src/github-workflows"; new_clone "$clone"
+    skill="$home/.claude/skills/github-workflows"; mkdir -p "$home/.claude/skills" "$home/mine"
+    echo untouched > "$home/mine/marker"
+    if [[ $kind == link ]]; then ln -s "$home/mine" "$skill"; else mv "$home/mine" "$skill"; fi
+    run_from "$home" "$clone" env PATH="$work/$bad:$PATH" ./install.sh claude
+    check "$bad, installed $kind: fails"     "rc=1" "rc=$rc"
+    check "$bad, installed $kind: stays"     "untouched $kind" "$(cat "$skill/marker" 2>&1) $([[ -L "$skill" ]] && echo link || echo folder)"
+    check "$bad, installed $kind: no temporary files" "[github-workflows]" "[$(ls -A "$home/.claude/skills")]"
+    run_from "$home" "$clone" ./install.sh claude
+    check "$bad, installed $kind: next run installs" "rc=0 same [github-workflows]" "rc=$rc $(same_skill "$skill") [$(ls -A "$home/.claude/skills")]"
+    if [[ $kind == link ]]; then
+      check "$bad, installed link: target stays" "untouched" "$(cat "$home/mine/marker" 2>&1)"
+    fi
+  done
+done
+
+# A signal sent only to install.sh while mv runs: cleanup must wait until mv has ended, or it
+# can delete the skill that mv is moving. The fake mv gives cleanup time to start too early.
+mkdir "$work/sigmv" "$work/badrm"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\ncase "$2" in */old)\n  kill -"$SIG" "$PPID"; sleep 0.2\n  [ -d "${2%%/old}" ] || echo "cleanup ran during mv" ;;\nesac\nexec %s "$@"\n' "$(command -v mv)" > "$work/sigmv/mv"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\ncase "$2" in */.github-workflows.*) echo "rm: failed" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v rm)" > "$work/badrm/rm"
+chmod +x "$work/sigmv/mv" "$work/badrm/rm"
+for sig in "HUP 129" "TERM 143"; do
+  home="$work/home-sig-${sig% *}"; new_clone "$home/src"
+  skill="$home/.claude/skills/github-workflows"; mkdir -p "$skill"; echo untouched > "$skill/marker"
+  run_from "$home" "$home/src" env SIG="${sig% *}" PATH="$work/sigmv:$PATH" ./install.sh claude
+  check  "${sig% *} during the swap: exit code" "rc=${sig#* }." "rc=$rc."
+  refute "${sig% *} during the swap: cleanup waits for mv" "cleanup ran during mv" "$out"
+  check  "${sig% *} during the swap: skill stays" "untouched [github-workflows]" "$(cat "$skill/marker" 2>&1) [$(ls -A "$home/.claude/skills")]"
+done
+
+# Old files that can't be removed (a read-only subfolder) must not stop the other targets.
+home="$work/home-badrm"; new_clone "$home/src"
+run_install "$home" "$home/src" all
+run_from "$home" "$home/src" env PATH="$work/badrm:$PATH" ./install.sh all
+check  "old files stay behind: exits 0"      "rc=0" "rc=$rc"
+for dir in .config/opencode .claude .agents; do
+  check "old files stay behind: warns for $dir" "Warning: could not remove the old files in $home/$dir/skills/.github-workflows." "$out"
+  check "old files stay behind: $dir installed" "Installed to $home/$dir/skills/github-workflows" "$out"
+done
 
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi

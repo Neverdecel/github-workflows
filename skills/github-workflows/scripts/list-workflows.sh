@@ -33,6 +33,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# At most 18 digits, so the number fits in bash arithmetic. No leading zero: bash
+# reads 010 as octal, head does not.
+max="${MAX_LINES:-40}"
+[[ "$max" =~ ^[1-9][0-9]{0,17}$ ]] || {
+  echo "MAX_LINES must be a whole number, 1 or more (no leading zeros, at most 18 digits), not '$max'" >&2
+  exit 2
+}
+
 command -v gh >/dev/null || { echo "gh CLI not found: https://cli.github.com" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || { echo "gh is not authenticated: run 'gh auth login'" >&2; exit 1; }
 
@@ -48,8 +56,14 @@ mkdir -p "$cache_dir"
 
 # Workflow names and descriptions come from repo contents and land in an agent's
 # context: strip control characters and the column separator, and cap the length.
+# Not `cut -c`: it counts bytes in many coreutils versions and can cut a character in
+# two. grep then treats the row as binary data and drops it from the list.
 # shellcheck disable=SC2329  # run in xargs child shells via export -f
-clean() { printf '%s' "$1" | tr -d '\000-\037\177' | tr '|' '/' | cut -c "1-$2"; }
+clean() {
+  local s
+  s=$(printf '%s' "$1" | tr -d '\000-\037\177' | tr '|' '/')
+  printf '%s\n' "${s:0:$2}"
+}
 export -f clean
 
 # shellcheck disable=SC2329
@@ -119,7 +133,9 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
   # shellcheck disable=SC2016  # $1..$3 expand inside the child bash, on purpose
   sort -u "$tmp/repos" | xargs -r -P "${PARALLEL:-4}" -I{} \
     bash -c 'list_repo "$1" "$2" "$3"' _ {} "$desc" "$dynamic" > "$tmp/raw"
-  grep -v '^!' "$tmp/raw" | sort > "$tmp/rows" || true
+  # -a: names are UTF-8, which is not valid text in every locale. Without it grep
+  # drops such rows as binary data.
+  grep -a -v '^!' "$tmp/raw" | sort > "$tmp/rows" || true
   failed=$(grep -c '^!FAILED' "$tmp/raw" || true)
   if (( failed == 0 )); then
     mv "$tmp/rows" "$cache"
@@ -128,14 +144,14 @@ if [[ $refresh == 1 || ! -s "$cache" || -n $(find "$cache" -mmin +60 2>/dev/null
     src="$tmp/rows"
     {
       echo "warning: $failed repo(s) could not be read fully (rate limit or permissions); results are partial and were not cached:"
-      grep '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /' | head -n 5
+      grep -a -m5 '^!FAILED' "$tmp/raw" | sed 's/^!FAILED /  /'
     } >&2
   fi
 fi
 
 # Keep output small: it lands in the agent's context.
-max="${MAX_LINES:-40}"
-if [[ -n "$keyword" ]]; then out=$(grep -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
+# -a: a cache written under LC_ALL=C can end a long name inside a character.
+if [[ -n "$keyword" ]]; then out=$(grep -a -i -F -- "$keyword" "$src" || true); else out=$(cat "$src"); fi
 total=$(printf '%s' "$out" | grep -c . || true)
 no_match=0
 if (( total == 0 )) && [[ -n "$keyword" && -s "$src" ]]; then
@@ -149,7 +165,9 @@ fi
 if (( total == 0 )); then
   echo "no matching workflows"
 else
-  printf '%s\n' "$out" | head -n "$max" | sed 's/ | \.github\/workflows\// | /'
+  # Not `printf | head`: head closes the pipe early, and with pipefail the SIGPIPE
+  # would end the script before the "... more" and "(partial" lines.
+  head -n "$max" <<< "$out" | sed 's/ | \.github\/workflows\// | /'
   if (( total > max )); then
     echo "... $((total - max)) more; narrow with a keyword, --owner or --repo (or set MAX_LINES)"
   fi
