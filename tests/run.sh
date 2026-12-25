@@ -208,6 +208,43 @@ check  "linked skill: exits 0"               "rc=0" "rc=$rc"
 check  "linked skill: replaced by a copy"    "same" "$([[ -L "$home/.claude/skills/github-workflows" ]] || same_skill "$home/.claude/skills/github-workflows")"
 check  "linked skill: clone stays"           "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
 
+# install.sh must find its own clone, or stop before it changes anything.
+run_from() { # home, folder, command...; sets rc and out
+  local h="$1" from="$2"; shift 2
+  rc=0; out=$(cd "$from" && HOME="$h" XDG_CONFIG_HOME="$h/.config" "$@" 2>&1) || rc=$?
+}
+
+home="$work/home-symlink"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir "$home/bin"; ln -s "$clone/install.sh" "$home/bin/inst"
+run_install "$home" "$clone" all
+for dir in .config/opencode .claude .agents; do echo untouched > "$home/$dir/skills/github-workflows/marker"; done
+run_from "$home" "$home" "$home/bin/inst" all
+check  "symlink to install.sh: stops"        "rc=1 Error: no skill to install" "rc=$rc $out"
+for dir in .config/opencode .claude .agents; do
+  check "symlink to install.sh: $dir stays"  "untouched" "$(cat "$home/$dir/skills/github-workflows/marker" 2>&1)"
+done
+check  "symlink to install.sh: clone stays"  "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+
+# Here the folder of the symlink does hold skills/github-workflows: a link to the clone.
+home="$work/home-symlink-near"; clone="$home/src/github-workflows"; new_clone "$clone"
+mkdir -p "$home/.claude/skills"; ln -s "$clone/install.sh" "$home/.claude/install.sh"
+ln -s "$clone/skills/github-workflows" "$home/.claude/skills/github-workflows"
+run_from "$home" "$home" "$home/.claude/install.sh" claude
+check  "symlink next to a linked skill: exits 0" "rc=0" "rc=$rc"
+check  "symlink next to a linked skill: skill works" "same" "$(same_skill "$home/.claude/skills/github-workflows")"
+
+# With CDPATH set, a plain `cd github-workflows` can end up in another clone.
+home="$work/home-cdpath"; clone="$home/.claude/skills/github-workflows"; new_clone "$clone"
+other="$home/src/github-workflows"; new_clone "$other"
+echo other > "$other/skills/github-workflows/other-file"
+run_from "$home" "$home/.claude/skills" env CDPATH="$home/src" bash github-workflows/install.sh claude
+check  "CDPATH, clone in the target: stops"  "rc=1 Error: $clone contains the files to install" "rc=$rc $out"
+check  "CDPATH, clone in the target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+home="$work/home-cdpath-away"; new_clone "$home/here/github-workflows"
+run_from "$home" "$home/here" env CDPATH="$other/.." bash github-workflows/install.sh claude
+check  "CDPATH, clone elsewhere: exits 0"    "rc=0" "rc=$rc"
+check  "CDPATH, clone elsewhere: installs its own files" "same" "$(same_skill "$home/.claude/skills/github-workflows")"
+
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
 echo "all tests passed"

@@ -3,8 +3,15 @@
 # Usage: ./install.sh [opencode|claude|agents|all]   (default: opencode)
 set -euo pipefail
 
+# With CDPATH set, cd can go to another folder and also prints its path.
+unset CDPATH
 # pwd -P: the path must stay valid when an installed symlink to this clone is replaced.
-src="$(cd "$(dirname "$0")" && pwd -P)/skills/github-workflows"
+src="$(cd "$(dirname "$0")/skills/github-workflows" 2>/dev/null && pwd -P)" || src=""
+if [[ ! -f "$src/SKILL.md" || ! -f "$src/scripts/list-workflows.sh" ]]; then
+  echo "Error: no skill to install in $(dirname "$0")/skills/github-workflows." >&2
+  echo "Nothing was changed. Run install.sh from its clone, not through a symlink to the file." >&2
+  exit 1
+fi
 target="${1:-opencode}"
 
 opencode="${XDG_CONFIG_HOME:-$HOME/.config}/opencode/skills"
