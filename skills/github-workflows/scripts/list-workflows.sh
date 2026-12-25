@@ -68,7 +68,8 @@ mkdir -p "$cache_dir"
 export HIDDEN_C1=$'\302[\200-\237]' HIDDEN_DIR1=$'\342\200[\252-\256]' HIDDEN_DIR2=$'\342\201[\246-\251]'
 # shellcheck disable=SC2329  # run in xargs child shells via export -f
 replace_hidden() {
-  # Repeat until nothing matches: in invalid UTF-8 a removal can join a new match.
+  # Repeat until nothing matches: in invalid UTF-8 a removal can join a new match. That
+  # takes quadratic time, so callers must limit the length first.
   LC_ALL=C sed -e ':a' -e "s/$HIDDEN_C1/$1/g" -e "s/$HIDDEN_DIR1/$1/g" -e "s/$HIDDEN_DIR2/$1/g" -e 'ta'
 }
 export -f replace_hidden
@@ -76,7 +77,8 @@ export -f replace_hidden
 # shellcheck disable=SC2329
 clean() {
   local s
-  s=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C tr '|' '/' | replace_hidden '')
+  # First cut in bash, not with `head -c`: bash does not split a character.
+  s=$(printf '%s' "${1:0:2000}" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C tr '|' '/' | replace_hidden '')
   printf '%s\n' "${s:0:$2}"
 }
 export -f clean
@@ -85,11 +87,12 @@ export -f clean
 safe_file() {
   # Print a file name for the file column. The agent puts it in a gh command, and git
   # allows almost any name, such as $(id).yml. Allowed are letters, digits, space, non-ASCII
-  # characters and . _ - / + , @ =. Mark a name with anything else, or with "-" in front:
-  # a silently changed name could be the name of another workflow.
+  # characters and . _ - / + , @ =. Mark a name with anything else, with "-" in front or of
+  # more than 500 characters: a silently changed name could be the name of another workflow.
+  # Check for "?" itself, because it is also the replacement.
   local s
-  s=$(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9 ._/+,@=\200-\377-' '?' | replace_hidden '?')
-  if [[ "$s" == "$1" && "${s#.github/workflows/}" != -* ]]; then
+  s=$(printf '%s' "${1:0:500}" | LC_ALL=C tr -c 'A-Za-z0-9 ._/+,@=\200-\377-' '?' | replace_hidden '?')
+  if [[ "$s" == "$1" && "$s" != *\?* && "${s#.github/workflows/}" != -* ]]; then
     printf '%s\n' "$1"
   else
     printf '[unsafe file name: %s]\n' "${s#.github/workflows/}"
