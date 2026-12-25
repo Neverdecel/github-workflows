@@ -108,9 +108,9 @@ Workflows without this line still show up, with `-` as the description.
 
 ## Security
 
-Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. It also tells the agent to ask you before it triggers a workflow. Both are instructions to the model, not technical locks. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
+Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. It also tells the agent to ask you before it triggers a workflow. Treating text as data and asking first are instructions to the model; the cleaning is done by the script. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
 
-Report a vulnerability privately: see [SECURITY.md](SECURITY.md).
+Report a vulnerability privately: see [SECURITY.md](SECURITY.md). What the script reads and stores is in [PRIVACY.md](PRIVACY.md).
 
 ## Limits
 
