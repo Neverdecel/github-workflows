@@ -16,10 +16,10 @@ The script never asks for or prints your GitHub token; `gh` handles the login.
 
 ## Where requests go
 
-Only to GitHub, or to your GitHub Enterprise host if you set `GH_HOST`, and
-always through `gh`. The skill also tells the agent to read a matching workflow
+Only to GitHub, or to the GitHub Enterprise host that `gh` uses, for example
+through `GH_HOST`, and always through `gh`. The skill also tells the agent to read a matching workflow
 with `gh`, and to start one after you confirm. The inputs of that run then go to
-GitHub. `gh` is a separate program with its own settings and terms.
+GitHub. `gh` is a separate program with its own settings, telemetry and terms.
 
 ## What it stores
 
