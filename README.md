@@ -16,12 +16,23 @@ You build good workflows: deploys, infra changes, secret rotation, config syncs.
 
 The usual fix is listing workflows in `AGENTS.md`. That bloats the file every session loads and goes stale the moment someone adds a workflow.
 
+## What it looks like
+
+Output for the workflow of this repository:
+
+```
+$ list-workflows.sh --repo Neverdecel/github-workflows
+Neverdecel/github-workflows | CI | ci.yml | active | Lints the shell scripts, runs the script tests and validates the skill on every push and pull request
+```
+
+The skill tells the agent to look for a likely match in lines like this, and to ask you before it runs a workflow.
+
 ## How it works
 
 - **Nothing in AGENTS.md.** The skill's description tells the agent when to load it: before deploy, release, migration or infra work done by hand.
-- **Live discovery.** A script asks GitHub through `gh` which workflows exist, so the list is never stale.
+- **Live discovery.** A script asks GitHub through `gh` which workflows exist, so there is no list to maintain. Results are cached for an hour; `--refresh` skips the cache.
 - **Lean output.** One line per workflow: `owner/repo | name | file | state | description`, capped at 40 lines.
-- **Safe by default.** The agent asks for confirmation before triggering any workflow.
+- **Asks first.** The skill tells the agent to ask for your confirmation before it triggers a workflow. See [Limits](#limits).
 - **Honest about gaps.** If GitHub rate-limits or denies part of the scan, the script says the result is partial and doesn't cache it, so the agent doesn't wrongly conclude a workflow is missing.
 
 ## Install
@@ -89,7 +100,13 @@ Workflows without this line still show up, with `-` as the description.
 
 ## Security
 
-Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. Triggering a workflow always needs your confirmation. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
+Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. It also tells the agent to ask you before it triggers a workflow. Both are instructions to the model, not technical locks. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
+
+## Limits
+
+- **The confirmation is not a lock.** It is an instruction to the model. If you need a hard stop, use your agent's permission settings.
+- **Loading is up to the agent.** The script has automated tests, but we have not yet recorded a test of how reliably an agent loads the skill before a deploy. If yours doesn't, [open an issue](https://github.com/Neverdecel/github-workflows/issues).
+- **Small setups may not need it.** For one repo with a few workflows, a line in `AGENTS.md` may be enough. The skill is meant for workflows spread over many repos.
 
 ## Development
 
@@ -99,6 +116,8 @@ shellcheck install.sh tests/*.sh skills/github-workflows/scripts/*.sh
 ```
 
 CI also validates the skill against the Agent Skills spec with [`skills-ref`](https://github.com/agentskills/agentskills/tree/main/skills-ref). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+Maintained by [@Neverdecel](https://github.com/Neverdecel) with help from AI agents.
 
 ## License
 
