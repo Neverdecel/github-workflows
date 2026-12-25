@@ -5,7 +5,7 @@ license: MIT
 compatibility: Requires bash and the GitHub CLI (gh), authenticated, with network access to GitHub or GitHub Enterprise Server.
 metadata:
   author: Neverdecel
-  version: "0.2.1"
+  version: "0.3.0"
 ---
 
 Check for an existing workflow before doing the job by hand.

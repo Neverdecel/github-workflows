@@ -45,6 +45,12 @@ With the [`skills` CLI](https://github.com/vercel-labs/skills), which knows each
 npx skills add Neverdecel/github-workflows
 ```
 
+**As a Claude Code plugin** (2.1.275 or later), in a Claude Code session:
+
+```text
+/plugin install github-workflows --marketplace Neverdecel/github-workflows
+```
+
 Or by hand:
 
 ```bash
@@ -56,7 +62,9 @@ cd github-workflows
 ./install.sh all        # all three
 ```
 
-Restart your agent afterwards. For a single project, copy `skills/github-workflows` into the repo's `.opencode/skills/`, `.claude/skills/` or `.agents/skills/` instead.
+Use one method, not several: Claude Code can otherwise load the skill twice.
+
+After `npx skills add` or an install by hand, restart your agent. For a single project, copy `skills/github-workflows` into the repo's `.opencode/skills/`, `.claude/skills/` or `.agents/skills/` instead.
 
 ## The helper script
 
@@ -101,6 +109,8 @@ Workflows without this line still show up, with `-` as the description.
 ## Security
 
 Workflow names and descriptions come from repository contents, so anyone who can push to a scanned repo controls that text. The script strips control characters, removes the column separator and caps descriptions at 120 characters, and the skill tells the agent to treat them as data. It also tells the agent to ask you before it triggers a workflow. Both are instructions to the model, not technical locks. If you scan org repos you don't trust, prefer `--owner` or `--repo` for specific ones.
+
+Report a vulnerability privately: see [SECURITY.md](SECURITY.md).
 
 ## Limits
 

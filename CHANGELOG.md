@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-25
+
+### Added
+- The repository is now also a Claude Code plugin and its own plugin marketplace, so Claude Code can install the skill with one command. The other install methods stay the same.
+- `SECURITY.md`: how to report a vulnerability privately, and what is in scope.
 
 ### Fixed
 - `install.sh` no longer replaces another git clone in the target skills folder, with its local changes. It stops with an error before it changes any target. An installed copy is still replaced without a question.

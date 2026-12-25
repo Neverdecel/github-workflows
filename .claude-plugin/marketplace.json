@@ -1,0 +1,12 @@
+{
+  "name": "neverdecel-github-workflows",
+  "description": "The github-workflows plugin: find an existing GitHub Actions workflow before working by hand",
+  "owner": { "name": "Neverdecel" },
+  "plugins": [
+    {
+      "name": "github-workflows",
+      "source": "./",
+      "description": "Before a deploy, release or infra change by hand, looks for an existing GitHub Actions workflow that does it. Needs bash and an authenticated GitHub CLI (gh)."
+    }
+  ]
+}
