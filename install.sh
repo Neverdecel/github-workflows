@@ -27,8 +27,11 @@ case "$target" in
   *) echo "Unknown target: $target (use opencode, claude, agents or all)" >&2; exit 1 ;;
 esac
 
-# Installing replaces $1/github-workflows. Stop if that folder is, or contains, this
-# clone or the source. Both count: skills/ in the clone can be a symlink to another place.
+exists() { [[ -e "$1" || -L "$1" ]]; }
+
+# Installing replaces $1/github-workflows. Stop if that folder is a git clone, or if it is,
+# or contains, this clone or the source. Both count: skills/ in the clone can be a symlink
+# to another place.
 # -ef compares the folders themselves, so symlinked parents are found too.
 check_dir() {
   local dest="$1/github-workflows" dir
@@ -44,9 +47,13 @@ check_dir() {
       dir="$(dirname "$dir")"
     done
   done
+  # An installed copy has no .git. In a worktree or submodule .git is a file.
+  if exists "$dest/.git"; then
+    echo "Error: $dest is a git clone, and installing would delete it with its local changes." >&2
+    echo "Nothing was changed. Move that folder out of the skills folder and run install.sh again." >&2
+    exit 1
+  fi
 }
-
-exists() { [[ -e "$1" || -L "$1" ]]; }
 
 # Runs at every exit, also after an error or Ctrl-C.
 tmp="" dest=""
