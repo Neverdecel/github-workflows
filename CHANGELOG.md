@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-25
+
+### Added
+- `plugin/`: an edition for the Claude plugin directory, which accepts scripts only from Verified organizations. Its skill does the search with `gh` commands and has no script, cache or description column. The version with the script and the ways to install it stay the same.
+- CI checks that `plugin/` holds only file types that the directory accepts, and validates its skill.
+
 ## 0.3.0 — 2026-12-25
 
 ### Added

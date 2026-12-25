@@ -26,3 +26,19 @@ jobs:
           python-version: "3.12"
       - run: pip install skills-ref==0.1.1
       - run: agentskills validate skills/github-workflows  # the skills-ref package installs the `agentskills` command
+      - run: agentskills validate plugin/skills/github-workflows
+  plugin-files:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: plugin/ holds only files that the Claude plugin directory accepts
+        run: |
+          bad=$(find plugin ! -type d ! \( -type f \( -name '*.md' -o -name '*.json' -o -name '*.png' -o -name LICENSE \) ! -perm /111 \))
+          bad+=$(find plugin -type f -exec awk 'FNR == 1 && /^#!/ { print FILENAME } { nextfile }' {} +)
+          if [[ -n "$bad" ]]; then echo "Not accepted without a Verified organization:"; echo "$bad"; exit 1; fi
+      - name: Both editions have the same version
+        run: |
+          versions=$({ jq -r .version .claude-plugin/plugin.json plugin/.claude-plugin/plugin.json
+            sed -n 's/^  version: "\(.*\)"$/\1/p' skills/github-workflows/SKILL.md plugin/skills/github-workflows/SKILL.md; } | sort | uniq -c)
+          echo "$versions"
+          [[ "$versions" =~ ^\ *4\ [0-9.]+$ ]]
