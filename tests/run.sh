@@ -40,6 +40,42 @@ case "$2" in
     printf "Deploy $(printf 'é%.0s' {1..100})\t.github/workflows/long-name.yml\tactive\n"
     printf 'Build\t.github/workflows/long-desc.yml\tactive\n'
     printf 'Bytes \xe2\x80 end\t.github/workflows/bytes.yml\tactive\n' ;;
+  repos/odd/desc/actions/workflows)
+    printf 'Coffee\t.github/workflows/coffee.yml\tactive\n' ;;
+  repos/odd/files/actions/workflows)
+    # @tsv prints a tab as \t and a backslash as \\, other control characters as they are.
+    printf 'Pipe\t.github/workflows/a|b.yml\tactive\n'
+    printf 'Escape\t.github/workflows/c\033d.yml\tactive\n'
+    printf 'Tab\t.github/workflows/e\\tf.yml\tactive\n'
+    printf 'C1\t.github/workflows/g\302\233h.yml\tactive\n'
+    printf 'Direction\t.github/workflows/i\342\200\256j\342\201\246.yml\tactive\n'
+    printf 'Shell\t.github/workflows/$(id).yml\tactive\n'
+    printf 'Quote\t.github/workflows/k%sl.yml\tactive\n' "'"
+    printf 'Question\t.github/workflows/deploy.yml?x=.yml\tactive\n'
+    printf "Long\t.github/workflows/$(printf 'x%.0s' {1..600}).yml\tactive\n"
+    printf 'Dash\t.github/workflows/-R.yml\tactive\n'
+    printf 'Accent\t.github/workflows/d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml\tactive\n'
+    printf 'Plain\t.github/workflows/my file-1.yml\tactive\n' ;;
+  repos/odd/huge/actions/workflows)
+    # Applies the real -q filter, unlike the other answers.
+    while [[ "$1" != -q ]]; do shift; done
+    long=$(head -c 200000 /dev/zero | tr '\000' x)
+    printf '{"workflows":[{"name":"%s","path":".github/workflows/name.yml","state":"active"},
+      {"name":"Path","path":".github/workflows/%s","state":"active"},
+      {"name":"","path":".github/workflows/empty.yml","state":"active"},
+      {"name":null,"path":".github/workflows/null.yml","state":"active"},
+      {"name":".github/workflows/same.yml","path":".github/workflows/same.yml","state":"active"},
+      {"name":"D\303\251ploie \360\237\232\200","path":".github/workflows/d\303\251.yml","state":"active"}]}' "$long" "$long" | jq -r "$2" ;;
+  repos/odd/slow/actions/workflows)
+    printf 'Slow\t.github/workflows/slow.yml\tactive\n' ;;
+  repos/odd/hidden/actions/workflows)
+    printf 'A\302\233B\342\200\256C\342\201\251D \303\233 \342\200\223 \360\237\232\200\t.github/workflows/name.yml\tactive\n'
+    printf 'Nested\t.github/workflows/nested.yml\tactive\n'
+    printf 'Option\t.github/workflows/option.yml\tactive\n' ;;
+  repos/odd/names/actions/workflows)
+    printf '\t.github/workflows/empty.yml\tactive\n'
+    printf '.github/workflows/unnamed.yml\t.github/workflows/unnamed.yml\tactive\n'
+    printf 'GitHub release\t.github/workflows/release.yml\tactive\n' ;;
   repos/limited/*/actions/workflows)
     echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1 ;;
   repos/me/broken/actions/workflows)
@@ -50,7 +86,19 @@ case "$2" in
   repos/me/tools/contents/.github/workflows/deploy.yml)
     printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
   repos/intl/app/contents/.github/workflows/long-desc.yml)
-    printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
+    printf "# description: x$(printf 'é%.0s' {1..3000})\n" ;;
+  repos/odd/desc/contents/*) printf '# description: Caf\351 deploy to prod\n' ;;
+  repos/odd/slow/contents/*)
+    printf '# description: '
+    head -c 65536 /dev/zero | LC_ALL=C tr '\000' '\302'
+    head -c 65536 /dev/zero | LC_ALL=C tr '\000' '\233' ;;
+  repos/odd/hidden/contents/*name.yml) printf '# description: x\302\205y\342\200\252z \303\205 \342\200\246\n' ;;
+  repos/odd/hidden/contents/*nested.yml) printf '# description: p\302\302\233\233q\n' ;;
+  repos/odd/hidden/contents/*option.yml) printf '# description: -n\n' ;;
+  repos/odd/files/contents/*ploie*) printf 'on: push\n' ;;
+  repos/odd/files/contents/*my*) printf '# description: Fine\n' ;;
+  repos/odd/files/contents/*) echo "gh: invalid control character in URL" >&2; exit 1 ;;
+  repos/odd/names/contents/*) printf 'on: push\n' ;;
   repos/intl/app/contents/*) printf 'name: x\n' ;;
   repos/me/tools/contents/*) printf 'name: Lint\n' ;;
   repos/acme/infra/contents/*) printf '# Description: Applies infra\n' ;;
@@ -157,6 +205,87 @@ out=$(LC_ALL=C.UTF-8 bash "$script" --repo intl/app build 2>&1)
 check  "keyword finds a row cached in the C locale" "Build | long-desc.yml" "$out"
 refute "keyword with a C cache is a match"   "no workflow matches" "$out"
 
+# A description that is not valid UTF-8 (here Latin-1) gives the same row on every system.
+# The fake commands fail like BSD versions do in a UTF-8 locale. `sort -u` gets only repo names.
+mkdir "$work/bsd"
+for cmd in tr sed sort; do
+  # shellcheck disable=SC2016  # these expand inside the fake command
+  printf '#!/bin/sh\ncase "$LC_ALL $*" in "C "*|*" -u "*) exec %s "$@";; esac\necho "%s: Illegal byte sequence" >&2; exit 1\n' \
+    "$(command -v "$cmd")" "$cmd" > "$work/bsd/$cmd"
+  chmod +x "$work/bsd/$cmd"
+done
+want=$'odd/desc | Coffee | coffee.yml | active | Caf\351 deploy to prod.'
+for loc in C C.UTF-8; do
+  out=$(LC_ALL=$loc bash "$script" --repo odd/desc --refresh 2>&1) || true
+  check "description that is not UTF-8, $loc" "[$want" "[$out."
+  out=$(PATH="$work/bsd:$PATH" LC_ALL=$loc bash "$script" --repo odd/desc --refresh 2>&1) || true
+  check "description that is not UTF-8, $loc, BSD-like tools" "[$want" "[$out."
+done
+
+# A file name that can't be used in a command must not add a column or look like a real one.
+rc=0; out=$(bash "$script" --repo odd/files 2>&1) || rc=$?
+check  "file name with |"                    "| Pipe | [unsafe file name: a?b.yml] | active | -" "$out"
+check  "file name with a control character"  "| Escape | [unsafe file name: c?d.yml] | active | -" "$out"
+check  "file name with a tab"                "| Tab | [unsafe file name: e?tf.yml] | active | -" "$out"
+check  "file name with shell syntax"         "| Shell | [unsafe file name: ??id?.yml] | active | -" "$out"
+check  "file name with a quote"              "| Quote | [unsafe file name: k?l.yml] | active | -" "$out"
+check  "file name with ?"                    "| Question | [unsafe file name: deploy.yml?x=.yml] | active | -" "$out"
+check  "file name that is very long"         "| Long | [unsafe file name: xxx" "$out"
+check  "file name with - in front"           "| Dash | [unsafe file name: -R.yml] | active | -" "$out"
+for loc in C C.UTF-8; do
+  out=$(LC_ALL=$loc bash "$script" --repo odd/files --refresh 2>&1) || true
+  check "file name with a C1 control, $loc"  "| C1 | [unsafe file name: g?h.yml] | active | -" "$out"
+  check "file name with direction characters, $loc" "| Direction | [unsafe file name: i?j?.yml] | active | -" "$out"
+  check "file name with normal non-ASCII text, $loc" $'| Accent | d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml | active | -' "$out"
+  out=$(PATH="$work/bsd:$PATH" LC_ALL=$loc bash "$script" --repo odd/hidden --refresh 2>&1) || true
+  check "hidden characters in a name, $loc"  $'| ABCD \303\233 \342\200\223 \360\237\232\200 | name.yml' "$out"
+  check "hidden characters in a description, $loc" $'| name.yml | active | xyz \303\205 \342\200\246' "$out"
+  check "hidden character inside another, $loc" "| nested.yml | active | pq" "$out"
+  check "description that is an echo option, $loc" "| option.yml | active | -n" "$out"
+done
+out=$(bash "$script" --repo odd/files 2>&1)
+check  "file name with a space is not marked" "| Plain | my file-1.yml | active | Fine" "$out"
+refute "unsafe file names are not a failure" "partial" "$out"
+
+# Nested hidden characters must not stall the scan. Without a limit on the length this takes
+# about a minute; with it, well under a second.
+start=$SECONDS
+out=$(bash "$script" --repo odd/slow 2>&1)
+check  "long nested hidden characters: row is listed" "odd/slow | Slow | slow.yml | active | " "$out"
+check  "long nested hidden characters: less than 20 seconds" "fast" "$( (( SECONDS - start < 20 )) && echo fast || echo "$((SECONDS - start)) seconds")"
+
+# The same for a huge name or path. This needs jq, to apply the filter that gh applies itself.
+if command -v jq >/dev/null; then
+  start=$SECONDS
+  out=$(LC_ALL=C.UTF-8 bash "$script" --repo odd/huge --no-desc 2>&1)
+  check "huge name and path: less than 20 seconds" "fast" "$( (( SECONDS - start < 20 )) && echo fast || echo "$((SECONDS - start)) seconds")"
+  check "huge name: cut to 80 characters"    "odd/huge | $(printf 'x%.0s' {1..80}) | name.yml | active | -" "$out"
+  check "huge path: marked as unsafe"        "odd/huge | Path | [unsafe file name: xxx" "$out"
+  check "real filter: empty name"            "odd/huge | - | empty.yml | active | -" "$out"
+  check "real filter: no name"               "odd/huge | - | null.yml | active | -" "$out"
+  check "real filter: path as name"          "odd/huge | same.yml | same.yml | active | -" "$out"
+  check "real filter: non-ASCII name"        $'odd/huge | D\303\251ploie \360\237\232\200 | d\303\251.yml | active | -' "$out"
+else
+  echo "skip huge name and path: jq is not installed"
+fi
+
+# A cache from version 0.2.1 has rows that were not cleaned.
+mkdir -p "$work/cache-old/github-workflows"
+printf 'odd/names | Old | .github/workflows/x\033|y.yml | active | -\n' > "$work/cache-old/github-workflows/github.com-repo-odd_names-d1-x0.txt"
+out=$(XDG_CACHE_HOME="$work/cache-old" bash "$script" --repo odd/names 2>&1)
+refute "cache of an older version is not used" "Old" "$out"
+
+out=$(bash "$script" --repo odd/names 2>&1)
+check  "workflow with an empty name is listed" "odd/names | - | empty.yml | active | -" "$out"
+check  "path as name: prefix is gone in both columns" "odd/names | unnamed.yml | unnamed.yml | active | -" "$out"
+
+# The keyword searches what is shown, not the .github/workflows/ prefix.
+out=$(bash "$script" --repo odd/names github 2>&1)
+check  "keyword github: matches a name"      "GitHub release" "$out"
+refute "keyword github: not every row"       "unnamed.yml" "$out"
+out=$(bash "$script" --repo odd/names .github/workflows/empty.yml 2>&1)
+check  "keyword can be a full path"          "[odd/names | - | empty.yml | active | -]" "[$out]"
+
 # install.sh replaces the installed skill, but must never delete the clone it runs from.
 new_clone() { # folder
   mkdir -p "$1"
@@ -189,6 +318,16 @@ for dir in .config/opencode .claude .agents; do
     check "clone in $dir/skills, $target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
     check "clone in $dir/skills, $target: installs nothing" "n=1." "n=$(find "$home" -name install.sh -o -name SKILL.md ! -path "$clone/*" | grep -c .)."
   done
+done
+
+# Another clone in the target folder: stop before any target changes. In a worktree, .git is a file.
+for kind in folder file; do
+  home="$work/home-other-$kind"; new_clone "$home/src"; clone="$home/.agents/skills/github-workflows"; new_clone "$clone"
+  if [[ $kind == folder ]]; then mkdir "$clone/.git"; else echo "gitdir: x" > "$clone/.git"; fi
+  run_install "$home" "$home/src" all
+  check "other clone, .git $kind: stops"     "rc=1 Error: $clone is a git clone" "rc=$rc $out"
+  check "other clone, .git $kind: stays"     "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+  check "other clone, .git $kind: installs nothing" "n=0." "n=$(find "$home/.config" "$home/.claude" -name SKILL.md 2>/dev/null | grep -c .)."
 done
 
 # The skills folder is a symlink to the folder that holds the clone, or to the clone's skills/.
