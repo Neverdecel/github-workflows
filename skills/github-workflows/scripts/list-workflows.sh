@@ -124,8 +124,10 @@ list_repo() {
   # so the caller can report partial results and skip the cache.
   local r="$1" want_desc="$2" dyn="$3" err rows row name path file state d partial=0
   err=$(mktemp)
+  # Cut here: splitting a huge row in bash is slow. 600 is above the 500 of safe_file, so
+  # a path that was cut is always marked as unsafe.
   if ! rows=$(gh api "repos/$r/actions/workflows" --paginate \
-                -q '.workflows[] | [.name, .path, .state] | @tsv' 2>"$err"); then
+                -q '.workflows[] | [.name[0:2000], .path[0:600], .state] | @tsv' 2>"$err"); then
     if grep -q 'HTTP 404' "$err"; then rows=""; else echo "!FAILED $r"; rm -f "$err"; return 0; fi
   fi
   rm -f "$err"

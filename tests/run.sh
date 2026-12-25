@@ -56,6 +56,16 @@ case "$2" in
     printf 'Dash\t.github/workflows/-R.yml\tactive\n'
     printf 'Accent\t.github/workflows/d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml\tactive\n'
     printf 'Plain\t.github/workflows/my file-1.yml\tactive\n' ;;
+  repos/odd/huge/actions/workflows)
+    # Applies the real -q filter, unlike the other answers.
+    while [[ "$1" != -q ]]; do shift; done
+    long=$(head -c 200000 /dev/zero | tr '\000' x)
+    printf '{"workflows":[{"name":"%s","path":".github/workflows/name.yml","state":"active"},
+      {"name":"Path","path":".github/workflows/%s","state":"active"},
+      {"name":"","path":".github/workflows/empty.yml","state":"active"},
+      {"name":null,"path":".github/workflows/null.yml","state":"active"},
+      {"name":".github/workflows/same.yml","path":".github/workflows/same.yml","state":"active"},
+      {"name":"D\303\251ploie \360\237\232\200","path":".github/workflows/d\303\251.yml","state":"active"}]}' "$long" "$long" | jq -r "$2" ;;
   repos/odd/slow/actions/workflows)
     printf 'Slow\t.github/workflows/slow.yml\tactive\n' ;;
   repos/odd/hidden/actions/workflows)
@@ -243,6 +253,21 @@ start=$SECONDS
 out=$(bash "$script" --repo odd/slow 2>&1)
 check  "long nested hidden characters: row is listed" "odd/slow | Slow | slow.yml | active | " "$out"
 check  "long nested hidden characters: less than 20 seconds" "fast" "$( (( SECONDS - start < 20 )) && echo fast || echo "$((SECONDS - start)) seconds")"
+
+# The same for a huge name or path. This needs jq, to apply the filter that gh applies itself.
+if command -v jq >/dev/null; then
+  start=$SECONDS
+  out=$(LC_ALL=C.UTF-8 bash "$script" --repo odd/huge --no-desc 2>&1)
+  check "huge name and path: less than 20 seconds" "fast" "$( (( SECONDS - start < 20 )) && echo fast || echo "$((SECONDS - start)) seconds")"
+  check "huge name: cut to 80 characters"    "odd/huge | $(printf 'x%.0s' {1..80}) | name.yml | active | -" "$out"
+  check "huge path: marked as unsafe"        "odd/huge | Path | [unsafe file name: xxx" "$out"
+  check "real filter: empty name"            "odd/huge | - | empty.yml | active | -" "$out"
+  check "real filter: no name"               "odd/huge | - | null.yml | active | -" "$out"
+  check "real filter: path as name"          "odd/huge | same.yml | same.yml | active | -" "$out"
+  check "real filter: non-ASCII name"        $'odd/huge | D\303\251ploie \360\237\232\200 | d\303\251.yml | active | -' "$out"
+else
+  echo "skip huge name and path: jq is not installed"
+fi
 
 # A cache from version 0.2.1 has rows that were not cleaned.
 mkdir -p "$work/cache-old/github-workflows"
