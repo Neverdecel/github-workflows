@@ -18,7 +18,7 @@ The usual fix is listing workflows in `AGENTS.md`. That bloats the file every se
 
 ## What it looks like
 
-Output for the workflow of this repository:
+Output of [the helper script](#the-helper-script) for the workflow of this repository:
 
 ```
 $ list-workflows.sh --repo Neverdecel/github-workflows
@@ -33,7 +33,7 @@ The skill tells the agent to look for a likely match in lines like this, and to 
 - **Live discovery.** A script asks GitHub through `gh` which workflows exist, so there is no list to maintain. Results are cached for an hour; `--refresh` skips the cache.
 - **Lean output.** One line per workflow: `owner/repo | name | file | state | description`, capped at 40 lines.
 - **Asks first.** The skill tells the agent to ask for your confirmation before it triggers a workflow. See [Limits](#limits).
-- **Honest about gaps.** If GitHub rate-limits or denies part of the scan, the script says the result is partial and doesn't cache it, so the agent doesn't wrongly conclude a workflow is missing.
+- **Honest about gaps.** If a rate limit or another error stops part of the scan, the script says the result is partial and doesn't cache it. One exception: a 404 counts as "no workflows". GitHub also answers 404 for a private repo you can't access, so check the name and your access if a repo seems empty.
 
 ## Install
 
@@ -67,7 +67,7 @@ SCRIPT=~/.config/opencode/skills/github-workflows/scripts/list-workflows.sh   # 
 
 $SCRIPT                      # workflows in repos you own or collaborate on
 $SCRIPT deploy               # filter by keyword
-$SCRIPT --owner my-org       # every repo of one org
+$SCRIPT --owner my-org       # every non-archived repo of one org
 $SCRIPT --repo me/infra      # one repo
 $SCRIPT --all                # also every org you belong to (slow on big orgs)
 $SCRIPT --dynamic            # include GitHub-managed workflows (CodeQL, Dependabot, Copilot)
