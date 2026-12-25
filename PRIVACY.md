@@ -1,7 +1,8 @@
 # Privacy
 
 github-workflows runs on your own computer. The skill and its scripts send
-nothing to the author and contain no analytics.
+nothing to the author and contain no analytics. This page is about the version
+with the scripts; the edition in `plugin/` has [its own page](plugin/PRIVACY.md).
 
 ## What it reads
 

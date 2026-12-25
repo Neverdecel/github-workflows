@@ -7,7 +7,8 @@ Do not open a public issue with exploit details or credentials.
 ## Scope
 
 github-workflows is a skill (instructions for an agent), a script that reads
-from GitHub through your own `gh` login, and an install script. It is **not** a
+from GitHub through your own `gh` login, and an install script. The edition in
+`plugin/` has only the instructions, with `gh` commands. It is **not** a
 sandbox. The confirmation before a workflow run is an instruction to the model,
 not a lock.
 

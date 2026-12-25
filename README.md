@@ -51,6 +51,8 @@ npx skills add Neverdecel/github-workflows
 /plugin install github-workflows --marketplace Neverdecel/github-workflows
 ```
 
+This installs the version with the helper script. The [`plugin`](plugin) folder holds an edition for the Claude plugin directory, which accepts scripts only from Verified organizations: there the skill uses `gh` commands only, without the cache, the scan of all your repos and the description column.
+
 Or by hand:
 
 ```bash
@@ -62,7 +64,7 @@ cd github-workflows
 ./install.sh all        # all three
 ```
 
-Use one method, not several: Claude Code can otherwise load the skill twice.
+Use one method and one edition, not several: Claude Code can otherwise load the skill twice.
 
 After `npx skills add` or an install by hand, restart your agent. For a single project, copy `skills/github-workflows` into the repo's `.opencode/skills/`, `.claude/skills/` or `.agents/skills/` instead.
 
@@ -125,7 +127,7 @@ bash tests/run.sh      # script tests with a fake gh and temporary homes: no net
 shellcheck install.sh tests/*.sh skills/github-workflows/scripts/*.sh
 ```
 
-CI also validates the skill against the Agent Skills spec with [`skills-ref`](https://github.com/agentskills/agentskills/tree/main/skills-ref). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+CI also checks that `plugin/` holds only file types that the Claude plugin directory accepts, and validates both skills against the Agent Skills spec with [`skills-ref`](https://github.com/agentskills/agentskills/tree/main/skills-ref). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Maintained by [@Neverdecel](https://github.com/Neverdecel) with help from AI agents.
 

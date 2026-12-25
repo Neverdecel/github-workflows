@@ -1,0 +1,12 @@
+{
+  "name": "github-workflows",
+  "description": "Before a deploy, release or infra change by hand, looks for an existing GitHub Actions workflow that does it. Needs an authenticated GitHub CLI (gh).",
+  "version": "0.4.0",
+  "author": { "name": "Neverdecel", "url": "https://github.com/Neverdecel" },
+  "homepage": "https://github.com/Neverdecel/github-workflows",
+  "repository": "https://github.com/Neverdecel/github-workflows",
+  "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://github.com/Neverdecel/github-workflows/blob/main/plugin/PRIVACY.md",
+  "keywords": ["agent-skills", "github-actions", "gitops", "devops"]
+}
