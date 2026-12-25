@@ -51,9 +51,13 @@ case "$2" in
     printf 'Direction\t.github/workflows/i\342\200\256j\342\201\246.yml\tactive\n'
     printf 'Shell\t.github/workflows/$(id).yml\tactive\n'
     printf 'Quote\t.github/workflows/k%sl.yml\tactive\n' "'"
+    printf 'Question\t.github/workflows/deploy.yml?x=.yml\tactive\n'
+    printf "Long\t.github/workflows/$(printf 'x%.0s' {1..600}).yml\tactive\n"
     printf 'Dash\t.github/workflows/-R.yml\tactive\n'
     printf 'Accent\t.github/workflows/d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml\tactive\n'
     printf 'Plain\t.github/workflows/my file-1.yml\tactive\n' ;;
+  repos/odd/slow/actions/workflows)
+    printf 'Slow\t.github/workflows/slow.yml\tactive\n' ;;
   repos/odd/hidden/actions/workflows)
     printf 'A\302\233B\342\200\256C\342\201\251D \303\233 \342\200\223 \360\237\232\200\t.github/workflows/name.yml\tactive\n'
     printf 'Nested\t.github/workflows/nested.yml\tactive\n'
@@ -72,8 +76,12 @@ case "$2" in
   repos/me/tools/contents/.github/workflows/deploy.yml)
     printf '# description: Deploys | to prod\x1b[31m via Terraform\nname: Deploy\n' ;;
   repos/intl/app/contents/.github/workflows/long-desc.yml)
-    printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
+    printf "# description: x$(printf 'é%.0s' {1..3000})\n" ;;
   repos/odd/desc/contents/*) printf '# description: Caf\351 deploy to prod\n' ;;
+  repos/odd/slow/contents/*)
+    printf '# description: '
+    head -c 65536 /dev/zero | LC_ALL=C tr '\000' '\302'
+    head -c 65536 /dev/zero | LC_ALL=C tr '\000' '\233' ;;
   repos/odd/hidden/contents/*name.yml) printf '# description: x\302\205y\342\200\252z \303\205 \342\200\246\n' ;;
   repos/odd/hidden/contents/*nested.yml) printf '# description: p\302\302\233\233q\n' ;;
   repos/odd/hidden/contents/*option.yml) printf '# description: -n\n' ;;
@@ -211,6 +219,8 @@ check  "file name with a control character"  "| Escape | [unsafe file name: c?d.
 check  "file name with a tab"                "| Tab | [unsafe file name: e?tf.yml] | active | -" "$out"
 check  "file name with shell syntax"         "| Shell | [unsafe file name: ??id?.yml] | active | -" "$out"
 check  "file name with a quote"              "| Quote | [unsafe file name: k?l.yml] | active | -" "$out"
+check  "file name with ?"                    "| Question | [unsafe file name: deploy.yml?x=.yml] | active | -" "$out"
+check  "file name that is very long"         "| Long | [unsafe file name: xxx" "$out"
 check  "file name with - in front"           "| Dash | [unsafe file name: -R.yml] | active | -" "$out"
 for loc in C C.UTF-8; do
   out=$(LC_ALL=$loc bash "$script" --repo odd/files --refresh 2>&1) || true
@@ -226,6 +236,13 @@ done
 out=$(bash "$script" --repo odd/files 2>&1)
 check  "file name with a space is not marked" "| Plain | my file-1.yml | active | Fine" "$out"
 refute "unsafe file names are not a failure" "partial" "$out"
+
+# Nested hidden characters must not stall the scan. Without a limit on the length this takes
+# about a minute; with it, well under a second.
+start=$SECONDS
+out=$(bash "$script" --repo odd/slow 2>&1)
+check  "long nested hidden characters: row is listed" "odd/slow | Slow | slow.yml | active | " "$out"
+check  "long nested hidden characters: less than 20 seconds" "fast" "$( (( SECONDS - start < 20 )) && echo fast || echo "$((SECONDS - start)) seconds")"
 
 # A cache from version 0.2.1 has rows that were not cleaned.
 mkdir -p "$work/cache-old/github-workflows"
