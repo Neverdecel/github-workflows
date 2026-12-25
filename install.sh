@@ -5,8 +5,9 @@ set -euo pipefail
 
 # With CDPATH set, cd can go to another folder and also prints its path.
 unset CDPATH
-# pwd -P: the path must stay valid when an installed symlink to this clone is replaced.
-src="$(cd "$(dirname "$0")/skills/github-workflows" 2>/dev/null && pwd -P)" || src=""
+# pwd -P: the paths must stay valid when an installed symlink to this clone is replaced.
+here="$(cd "$(dirname "$0")" && pwd -P)"
+src="$(cd "$here/skills/github-workflows" 2>/dev/null && pwd -P)" || src=""
 if [[ ! -f "$src/SKILL.md" || ! -f "$src/scripts/list-workflows.sh" ]]; then
   echo "Error: no skill to install in $(dirname "$0")/skills/github-workflows." >&2
   echo "Nothing was changed. Run install.sh from its clone, not through a symlink to the file." >&2
@@ -26,28 +27,60 @@ case "$target" in
   *) echo "Unknown target: $target (use opencode, claude, agents or all)" >&2; exit 1 ;;
 esac
 
-# Installing replaces $1/github-workflows. Stop if that folder is, or contains, the
-# source. -ef compares the folders themselves, so symlinked parents are found too.
+# Installing replaces $1/github-workflows. Stop if that folder is, or contains, this
+# clone or the source. Both count: skills/ in the clone can be a symlink to another place.
+# -ef compares the folders themselves, so symlinked parents are found too.
 check_dir() {
-  local dest="$1/github-workflows" dir="$src"
+  local dest="$1/github-workflows" dir
   [[ -L "$dest" ]] && return 0   # only the link is replaced, not what it points to
-  while :; do
-    if [[ "$dir" -ef "$dest" ]]; then
-      echo "Error: $dest contains the files to install, and installing would delete it." >&2
-      echo "Nothing was changed. Move this clone out of the skills folder and run install.sh again." >&2
-      exit 1
-    fi
-    [[ "$dir" == / ]] && return 0
-    dir="$(dirname "$dir")"
+  for dir in "$here" "$here/skills" "$src"; do
+    dir="$(cd "$dir" && pwd -P)"
+    while :; do
+      if [[ "$dir" -ef "$dest" ]]; then
+        echo "Error: $dest contains install.sh or the files to install, and installing would delete them." >&2
+        echo "Nothing was changed. Move this clone out of the skills folder and run install.sh again." >&2
+        exit 1
+      fi
+      [[ "$dir" == / ]] && break
+      dir="$(dirname "$dir")"
+    done
   done
 }
 
+exists() { [[ -e "$1" || -L "$1" ]]; }
+
+# Runs at every exit, also after an error or Ctrl-C.
+tmp="" dest=""
+cleanup() {
+  [[ -n "$tmp" ]] || return 0
+  # Both still here: the swap stopped halfway. Put the old skill back, or keep it.
+  if exists "$tmp/new" && exists "$tmp/old"; then
+    if exists "$dest" || ! mv "$tmp/old" "$dest"; then
+      echo "Error: could not restore $dest. The old files are in $tmp/old" >&2
+      return 0
+    fi
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+# Copy first, then swap by renaming, so that a failed copy leaves the old skill in place.
+# Only kill -9 or a power cut can leave the temporary folder behind. Its name starts with a
+# dot and the skill is one level deeper, so it is not at the path of an installed skill, and
+# old/ in it can be the only copy of the previous skill. So it is not removed later.
 install_to() {
+  dest="$1/github-workflows"
   mkdir -p "$1"
-  rm -rf "$1/github-workflows"
-  cp -r "$src" "$1/github-workflows"
-  chmod +x "$1/github-workflows/scripts/"*.sh
-  echo "Installed to $1/github-workflows"
+  tmp="$(mktemp -d "$1/.github-workflows.XXXXXX")"
+  # -L: copy real files, also when a file in the clone links into the installed skill.
+  cp -RL "$src" "$tmp/new" || { echo "Error: the copy failed. $dest was not changed." >&2; exit 1; }
+  chmod -R u+w "$tmp/new"   # a folder that is read-only can't be renamed
+  chmod +x "$tmp/new/scripts/"*.sh
+  if exists "$dest"; then mv "$dest" "$tmp/old"; fi
+  mv "$tmp/new" "$dest"
+  rm -rf "$tmp"
+  tmp=""
+  echo "Installed to $dest"
 }
 
 # Check every target before changing the first one.

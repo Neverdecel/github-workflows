@@ -185,7 +185,7 @@ for dir in .config/opencode .claude .agents; do
   home="$work/home-$name"; clone="$home/$dir/skills/github-workflows"; new_clone "$clone"
   for target in "$name" all; do
     run_install "$home" "$clone" "$target"
-    check "clone in $dir/skills, $target: stops" "rc=1 Error: $clone contains the files to install" "rc=$rc $out"
+    check "clone in $dir/skills, $target: stops" "rc=1 Error: $clone contains install.sh or the files to install" "rc=$rc $out"
     check "clone in $dir/skills, $target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
     check "clone in $dir/skills, $target: installs nothing" "n=1." "n=$(find "$home" -name install.sh -o -name SKILL.md ! -path "$clone/*" | grep -c .)."
   done
@@ -238,12 +238,47 @@ home="$work/home-cdpath"; clone="$home/.claude/skills/github-workflows"; new_clo
 other="$home/src/github-workflows"; new_clone "$other"
 echo other > "$other/skills/github-workflows/other-file"
 run_from "$home" "$home/.claude/skills" env CDPATH="$home/src" bash github-workflows/install.sh claude
-check  "CDPATH, clone in the target: stops"  "rc=1 Error: $clone contains the files to install" "rc=$rc $out"
+check  "CDPATH, clone in the target: stops"  "rc=1 Error: $clone contains install.sh or the files to install" "rc=$rc $out"
 check  "CDPATH, clone in the target: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
 home="$work/home-cdpath-away"; new_clone "$home/here/github-workflows"
 run_from "$home" "$home/here" env CDPATH="$other/.." bash github-workflows/install.sh claude
 check  "CDPATH, clone elsewhere: exits 0"    "rc=0" "rc=$rc"
 check  "CDPATH, clone elsewhere: installs its own files" "same" "$(same_skill "$home/.claude/skills/github-workflows")"
+
+# The clone is in the target, but its skills/ or skills/github-workflows links to a folder outside.
+for link in skills skills/github-workflows; do
+  home="$work/home-out-${link##*/}"; clone="$home/.claude/skills/github-workflows"; new_clone "$clone"
+  mv "$clone/$link" "$home/outside"; ln -s "$home/outside" "$clone/$link"
+  run_install "$home" "$clone" claude
+  check "clone with linked $link: stops"     "rc=1 Error: $clone contains install.sh" "rc=$rc $out"
+  check "clone with linked $link: clone stays" "work same" "$(cat "$clone/my-notes.txt" 2>&1) $(same_skill "$clone/skills/github-workflows")"
+done
+
+# A copy or a swap that fails must leave the installed skill, or the installed symlink, in
+# place. Fake commands, because root can read files without read permission.
+mkdir "$work/badcp" "$work/badmv"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"; echo part > "$last/SKILL.md"\necho "cp: disk full" >&2; exit 1\n' > "$work/badcp/cp"
+# shellcheck disable=SC2016  # these expand inside the fake command
+printf '#!/bin/sh\ncase "$1" in */new) echo "mv: failed" >&2; exit 1;; esac\nexec %s "$@"\n' "$(command -v mv)" > "$work/badmv/mv"
+chmod +x "$work/badcp/cp" "$work/badmv/mv"
+for bad in badcp badmv; do
+  for kind in folder link; do
+    home="$work/home-$bad-$kind"; clone="$home/src/github-workflows"; new_clone "$clone"
+    skill="$home/.claude/skills/github-workflows"; mkdir -p "$home/.claude/skills" "$home/mine"
+    echo untouched > "$home/mine/marker"
+    if [[ $kind == link ]]; then ln -s "$home/mine" "$skill"; else mv "$home/mine" "$skill"; fi
+    run_from "$home" "$clone" env PATH="$work/$bad:$PATH" ./install.sh claude
+    check "$bad, installed $kind: fails"     "rc=1" "rc=$rc"
+    check "$bad, installed $kind: stays"     "untouched $kind" "$(cat "$skill/marker" 2>&1) $([[ -L "$skill" ]] && echo link || echo folder)"
+    check "$bad, installed $kind: no temporary files" "[github-workflows]" "[$(ls -A "$home/.claude/skills")]"
+    run_from "$home" "$clone" ./install.sh claude
+    check "$bad, installed $kind: next run installs" "rc=0 same [github-workflows]" "rc=$rc $(same_skill "$skill") [$(ls -A "$home/.claude/skills")]"
+    if [[ $kind == link ]]; then
+      check "$bad, installed link: target stays" "untouched" "$(cat "$home/mine/marker" 2>&1)"
+    fi
+  done
+done
 
 echo
 if (( fails )); then echo "$fails test(s) failed"; exit 1; fi
