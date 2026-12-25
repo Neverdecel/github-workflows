@@ -51,7 +51,8 @@ elif (( all ));         then scope="all"
 else                         scope="mine"
 fi
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/github-workflows"
-cache="$cache_dir/${host//\//_}-$scope-d$desc-x$dynamic.txt"
+# v2: the format of the rows. Raise it when cleaning changes, or an update shows old rows.
+cache="$cache_dir/${host//\//_}-$scope-d$desc-x$dynamic.v2.txt"
 mkdir -p "$cache_dir"
 
 # Workflow names and descriptions come from repo contents and land in an agent's
@@ -59,24 +60,40 @@ mkdir -p "$cache_dir"
 # Not `cut -c`: it counts bytes in many coreutils versions and can cut a character in
 # two. grep then treats the row as binary data and drops it from the list.
 # LC_ALL=C on tr, sed and sort: a file can hold bytes that are not valid UTF-8, and BSD
-# versions stop at such a byte in a UTF-8 locale. All our patterns are ASCII.
+# versions stop at such a byte in a UTF-8 locale.
+
+# UTF-8 bytes of the C1 controls (U+0080-9F) and of the characters that change the text
+# direction (U+202A-2E, U+2066-69). \302 and \342 only occur as the first byte of a
+# character, so matching bytes can't hit the middle of another one.
+export HIDDEN_C1=$'\302[\200-\237]' HIDDEN_DIR1=$'\342\200[\252-\256]' HIDDEN_DIR2=$'\342\201[\246-\251]'
 # shellcheck disable=SC2329  # run in xargs child shells via export -f
+replace_hidden() {
+  # Repeat until nothing matches: in invalid UTF-8 a removal can join a new match.
+  LC_ALL=C sed -e ':a' -e "s/$HIDDEN_C1/$1/g" -e "s/$HIDDEN_DIR1/$1/g" -e "s/$HIDDEN_DIR2/$1/g" -e 'ta'
+}
+export -f replace_hidden
+
+# shellcheck disable=SC2329
 clean() {
   local s
-  s=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C tr '|' '/')
+  s=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\037\177' | LC_ALL=C tr '|' '/' | replace_hidden '')
   printf '%s\n' "${s:0:$2}"
 }
 export -f clean
 
 # shellcheck disable=SC2329
 safe_file() {
-  # Print a file name for the file column. Git allows control characters and "|" in names.
-  # Such a name can't be used in a later command, so mark it: a silently changed name
-  # could be the name of another workflow. A backslash counts too: @tsv adds or doubles it.
+  # Print a file name for the file column. The agent puts it in a gh command, and git
+  # allows almost any name, such as $(id).yml. Allowed are letters, digits, space, non-ASCII
+  # characters and . _ - / + , @ =. Mark a name with anything else, or with "-" in front:
+  # a silently changed name could be the name of another workflow.
   local s
-  # shellcheck disable=SC1003  # two backslashes for tr, not an escaped quote
-  s=$(printf '%s' "$1" | LC_ALL=C tr '\000-\037\177|\\' '?')
-  if [[ "$s" == "$1" ]]; then printf '%s\n' "$1"; else printf '[unsafe file name: %s]\n' "${s#.github/workflows/}"; fi
+  s=$(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9 ._/+,@=\200-\377-' '?' | replace_hidden '?')
+  if [[ "$s" == "$1" && "${s#.github/workflows/}" != -* ]]; then
+    printf '%s\n' "$1"
+  else
+    printf '[unsafe file name: %s]\n' "${s#.github/workflows/}"
+  fi
 }
 export -f safe_file
 
@@ -91,9 +108,11 @@ describe() {
     rm -f "$err"; echo "-"; return 1
   fi
   rm -f "$err"
-  d=$(printf '%s\n' "$body" | head -n 5 | LC_ALL=C grep -a -m1 -i '^# *description:' | LC_ALL=C sed 's/^#[^:]*: *//') || true
+  # shellcheck disable=SC2016  # $0 is for awk
+  d=$(LC_ALL=C awk 'NR > 5 { exit }
+    tolower($0) ~ /^# *description:/ { sub(/^#[^:]*: */, ""); print; exit }' <<< "$body")
   d=$(clean "$d" 120)
-  echo "${d:--}"
+  printf '%s\n' "${d:--}"   # not echo: a description can be "-n"
 }
 
 # shellcheck disable=SC2329

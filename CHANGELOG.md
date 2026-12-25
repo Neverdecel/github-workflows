@@ -5,7 +5,11 @@
 ### Fixed
 - `install.sh` no longer replaces another git clone in the target skills folder, with its local changes. It stops with an error before it changes any target. An installed copy is still replaced without a question.
 - A description that is not valid UTF-8 now shows its text, the same on each system. Before, the list could show "Binary file (standard input) matches", `-` or a cut text.
-- A workflow file with a control character, `|` or `\` in its name now shows as `[unsafe file name: ...]`, with `?` for these characters, and its description is not read. Before, such a name could add a column.
+- A workflow file whose name is not safe to put in a command, such as `$(id).yml`, `a|b.yml` or `-R.yml`, now shows as `[unsafe file name: ...]`, with `?` for the unsafe characters, and its description is not read. Before, such a name looked like any other or could add a column. Letters, digits, spaces, non-ASCII characters and `. _ - / + , @ =` stay as they are.
+- Names and descriptions no longer contain Unicode control characters (U+0080 to U+009F) or characters that change the text direction (U+202A to U+202E, U+2066 to U+2069).
+- A description of only `-n` or `-e` now shows. Before, it was empty.
+- The cache has a new file name, so rows from an older version are not shown after an update. The old files stay in `~/.cache/github-workflows` and can be deleted.
+- `SKILL.md` puts quotes around the file name in the `gh` commands.
 - A workflow with an empty name is now in the list, with `-` as its name.
 - A keyword such as `github` or `workflows` no longer matches every row through the hidden `.github/workflows/` part of the path. A full path still works as a keyword.
 - A workflow without a `name:` line, for which GitHub gives the path as the name, now shows the short file name in both columns.

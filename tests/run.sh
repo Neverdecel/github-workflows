@@ -47,7 +47,17 @@ case "$2" in
     printf 'Pipe\t.github/workflows/a|b.yml\tactive\n'
     printf 'Escape\t.github/workflows/c\033d.yml\tactive\n'
     printf 'Tab\t.github/workflows/e\\tf.yml\tactive\n'
+    printf 'C1\t.github/workflows/g\302\233h.yml\tactive\n'
+    printf 'Direction\t.github/workflows/i\342\200\256j\342\201\246.yml\tactive\n'
+    printf 'Shell\t.github/workflows/$(id).yml\tactive\n'
+    printf 'Quote\t.github/workflows/k%sl.yml\tactive\n' "'"
+    printf 'Dash\t.github/workflows/-R.yml\tactive\n'
+    printf 'Accent\t.github/workflows/d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml\tactive\n'
     printf 'Plain\t.github/workflows/my file-1.yml\tactive\n' ;;
+  repos/odd/hidden/actions/workflows)
+    printf 'A\302\233B\342\200\256C\342\201\251D \303\233 \342\200\223 \360\237\232\200\t.github/workflows/name.yml\tactive\n'
+    printf 'Nested\t.github/workflows/nested.yml\tactive\n'
+    printf 'Option\t.github/workflows/option.yml\tactive\n' ;;
   repos/odd/names/actions/workflows)
     printf '\t.github/workflows/empty.yml\tactive\n'
     printf '.github/workflows/unnamed.yml\t.github/workflows/unnamed.yml\tactive\n'
@@ -64,6 +74,10 @@ case "$2" in
   repos/intl/app/contents/.github/workflows/long-desc.yml)
     printf "# description: x$(printf 'é%.0s' {1..150})\n" ;;
   repos/odd/desc/contents/*) printf '# description: Caf\351 deploy to prod\n' ;;
+  repos/odd/hidden/contents/*name.yml) printf '# description: x\302\205y\342\200\252z \303\205 \342\200\246\n' ;;
+  repos/odd/hidden/contents/*nested.yml) printf '# description: p\302\302\233\233q\n' ;;
+  repos/odd/hidden/contents/*option.yml) printf '# description: -n\n' ;;
+  repos/odd/files/contents/*ploie*) printf 'on: push\n' ;;
   repos/odd/files/contents/*my*) printf '# description: Fine\n' ;;
   repos/odd/files/contents/*) echo "gh: invalid control character in URL" >&2; exit 1 ;;
   repos/odd/names/contents/*) printf 'on: push\n' ;;
@@ -195,8 +209,29 @@ rc=0; out=$(bash "$script" --repo odd/files 2>&1) || rc=$?
 check  "file name with |"                    "| Pipe | [unsafe file name: a?b.yml] | active | -" "$out"
 check  "file name with a control character"  "| Escape | [unsafe file name: c?d.yml] | active | -" "$out"
 check  "file name with a tab"                "| Tab | [unsafe file name: e?tf.yml] | active | -" "$out"
+check  "file name with shell syntax"         "| Shell | [unsafe file name: ??id?.yml] | active | -" "$out"
+check  "file name with a quote"              "| Quote | [unsafe file name: k?l.yml] | active | -" "$out"
+check  "file name with - in front"           "| Dash | [unsafe file name: -R.yml] | active | -" "$out"
+for loc in C C.UTF-8; do
+  out=$(LC_ALL=$loc bash "$script" --repo odd/files --refresh 2>&1) || true
+  check "file name with a C1 control, $loc"  "| C1 | [unsafe file name: g?h.yml] | active | -" "$out"
+  check "file name with direction characters, $loc" "| Direction | [unsafe file name: i?j?.yml] | active | -" "$out"
+  check "file name with normal non-ASCII text, $loc" $'| Accent | d\303\251ploie_\342\200\223_\346\227\245.v2+x.yml | active | -' "$out"
+  out=$(PATH="$work/bsd:$PATH" LC_ALL=$loc bash "$script" --repo odd/hidden --refresh 2>&1) || true
+  check "hidden characters in a name, $loc"  $'| ABCD \303\233 \342\200\223 \360\237\232\200 | name.yml' "$out"
+  check "hidden characters in a description, $loc" $'| name.yml | active | xyz \303\205 \342\200\246' "$out"
+  check "hidden character inside another, $loc" "| nested.yml | active | pq" "$out"
+  check "description that is an echo option, $loc" "| option.yml | active | -n" "$out"
+done
+out=$(bash "$script" --repo odd/files 2>&1)
 check  "file name with a space is not marked" "| Plain | my file-1.yml | active | Fine" "$out"
 refute "unsafe file names are not a failure" "partial" "$out"
+
+# A cache from version 0.2.1 has rows that were not cleaned.
+mkdir -p "$work/cache-old/github-workflows"
+printf 'odd/names | Old | .github/workflows/x\033|y.yml | active | -\n' > "$work/cache-old/github-workflows/github.com-repo-odd_names-d1-x0.txt"
+out=$(XDG_CACHE_HOME="$work/cache-old" bash "$script" --repo odd/names 2>&1)
+refute "cache of an older version is not used" "Old" "$out"
 
 out=$(bash "$script" --repo odd/names 2>&1)
 check  "workflow with an empty name is listed" "odd/names | - | empty.yml | active | -" "$out"
